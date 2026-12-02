@@ -259,6 +259,7 @@
         <input id="fTexto" placeholder="Buscar…" style="flex:1 1 160px">
         <button class="btn ghost sm" id="bCopy" type="button">Copiar para Excel</button>
         <button class="btn sec sm" id="bPrint" type="button">Imprimir / PDF</button>
+        <button class="btn sec sm" id="bSave" type="button">Guardar archivo</button>
       </div>
     </div>
 
@@ -1203,7 +1204,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   };
 
   function nombrePersona(v){ return v ? (equipo[v]?.nombre || (turno?.id === v ? turno.nombre : (antiguos[v] ? antiguos[v] + " (borrado)" : "Persona eliminada"))) : "Sin PIN"; }
-  $("bPrint").onclick = () => {
+  function informeHTML(){
     const rows = rankingRows();
     const [f,t] = rango();
     const selTxt = id => { const s = $(id); return s.value ? s.options[s.selectedIndex].text : ""; };
@@ -1232,6 +1233,10 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       <tbody>${filas || `<tr><td colspan="10" class="c">No hay faltas en este periodo.</td></tr>`}</tbody></table>
       <div class="pie">Sombreado = sugerido (≥ ${ajustes.umbral} veces sin stock o stock corto). «Días» = en cuántos días distintos lo pidieron. La última columna sirve para marcar a mano lo que se pide.</div>
     </body></html>`;
+    return html;
+  }
+  $("bPrint").onclick = () => {
+    const html = informeHTML();
     let fr = document.getElementById("printFrame");
     if (fr) fr.remove();
     fr = document.createElement("iframe"); fr.id = "printFrame";
@@ -1239,6 +1244,16 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     document.body.appendChild(fr);
     fr.onload = () => { setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch { toast("No se pudo abrir la impresión"); } }, 300); };
     fr.srcdoc = html;
+  };
+  $("bSave").onclick = () => {
+    try {
+      const html = informeHTML(), d = new Date();
+      const nombre = `Faltas de mostrador ${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}.html`;
+      const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+      const a = document.createElement("a"); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast("Guardado en Descargas: " + nombre);
+    } catch { toast("No se pudo guardar el archivo"); }
   };
 
   $("pin-go").onclick = () => abrirPinVendedor();
