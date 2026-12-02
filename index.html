@@ -405,6 +405,16 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     json(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   };
   const cfg = { url: ls.get("faltas-url") || "", clave: ls.get("faltas-clave") || "", mostrador: ls.get("faltas-mostrador") || "", demo: ls.get("faltas-demo-on") === "1" };
+  // Configuración desde el acceso directo: …/#k=CLAVE&m=2  (por si el navegador borra los datos)
+  try {
+    const hp = new URLSearchParams(location.hash.slice(1)), hk = hp.get("k") || hp.get("clave");
+    if (hk) {
+      const hm = hp.get("m") || hp.get("mostrador") || "";
+      cfg.clave = hk; cfg.mostrador = /^\d+$/.test(hm) ? "Mostrador " + hm : (hm || cfg.mostrador || "Mostrador"); cfg.demo = false;
+      ls.set("faltas-clave", cfg.clave); ls.set("faltas-mostrador", cfg.mostrador); ls.set("faltas-demo-on", null);
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+  } catch {}
   const conectado = () => cfg.demo || !!(urlScript() && cfg.clave);
   const urlScript = () => (SCRIPT_URL || cfg.url).trim();
   let turno = ls.json("faltas-turno", null);          // {id, nombre, responsable, t, desde}
