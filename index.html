@@ -1239,6 +1239,27 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
 
   $("pin-out").onclick = () => salir(false);
 
+  // copia de seguridad de la configuración (por si el navegador borra el almacenamiento local)
+  const copiaCfg = {
+    guardar(c){
+      const v = encodeURIComponent(JSON.stringify(c));
+      try { document.cookie = "faltasCfg=" + v + ";max-age=315360000;path=/;SameSite=Strict" + (location.protocol === "https:" ? ";Secure" : ""); } catch {}
+      try { const rq = indexedDB.open("faltas-copia", 1); rq.onupgradeneeded = () => rq.result.createObjectStore("kv"); rq.onsuccess = () => { try { const db = rq.result; db.transaction("kv", "readwrite").objectStore("kv").put(c, "cfg"); } catch {} }; } catch {}
+    },
+    async leer(){
+      try { const m = document.cookie.match(/(?:^|;\s*)faltasCfg=([^;]+)/); if (m) { const c = JSON.parse(decodeURIComponent(m[1])); if (c && c.clave) return c; } } catch {}
+      try {
+        return await new Promise(res => {
+          const rq = indexedDB.open("faltas-copia", 1);
+          rq.onupgradeneeded = () => rq.result.createObjectStore("kv");
+          rq.onerror = () => res(null);
+          rq.onsuccess = () => { try { const g = rq.result.transaction("kv").objectStore("kv").get("cfg"); g.onsuccess = () => res(g.result || null); g.onerror = () => res(null); } catch { res(null); } };
+          setTimeout(() => res(null), 3000);
+        });
+      } catch { return null; }
+    },
+  };
+
   // configuración del ordenador
   function abrirConfig(){
     $("urlBox").classList.toggle("hidden", !!SCRIPT_URL);
@@ -1267,6 +1288,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     try {
       const r = await api("estado");
       ls.set("faltas-url", cfg.url); ls.set("faltas-clave", cfg.clave); ls.set("faltas-mostrador", cfg.mostrador); ls.set("faltas-demo-on", null);
+      copiaCfg.guardar({ url: cfg.url, clave: cfg.clave, mostrador: cfg.mostrador });
       if (prev.demo) { turno = null; ls.set("faltas-turno", null); cola = []; guardarCola(); }
       base = r; cargado = true; reconstruir(); staffUI(); cargarCatalogoRemoto();
       setStatus("ok", "Guardado en la hoja"); banner(null);
@@ -1359,9 +1381,21 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
 
   // ---------- arranque ----------
   indexarCatalogo(); staffUI(); renderAll();
+  try { navigator.storage?.persist?.(); } catch {}
   if (cfg.demo) { demoUI(); refrescar(); cargarCatalogoRemoto(); enviarCola(); }
-  else if (!urlScript() || !cfg.clave) { abrirConfig(); setStatus("err", "Sin configurar"); }
-  else { refrescar(); cargarCatalogoRemoto(); enviarCola(); }
+  else if (!urlScript() || !cfg.clave) {
+    abrirConfig(); setStatus("err", "Sin configurar");
+    // Si el navegador borró la configuración, intentar recuperarla de la copia (cookie / IndexedDB)
+    copiaCfg.leer().then(c => {
+      if (!c || !c.clave || cfg.clave) return;
+      cfg.url = c.url || ""; cfg.clave = c.clave; cfg.mostrador = c.mostrador || "Mostrador"; cfg.demo = false;
+      if (!urlScript()) { cfg.clave = ""; return; }
+      ls.set("faltas-url", cfg.url); ls.set("faltas-clave", cfg.clave); ls.set("faltas-mostrador", cfg.mostrador);
+      mostrarVista("apuntar"); setStatus("", "Conectando…"); refrescar(); cargarCatalogoRemoto(); enviarCola(); staffUI(); renderAll();
+      toast("Configuración recuperada: " + cfg.mostrador);
+    }).catch(() => {});
+  }
+  else { refrescar(); cargarCatalogoRemoto(); enviarCola(); copiaCfg.guardar({ url: cfg.url, clave: cfg.clave, mostrador: cfg.mostrador }); }
   setInterval(() => { if (document.visibilityState === "visible") { enviarCola(); refrescar(); } }, REFRESCO);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refrescar(); });
   window.addEventListener("online", () => enviarCola());
