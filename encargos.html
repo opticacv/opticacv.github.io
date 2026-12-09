@@ -203,7 +203,7 @@
         <label class="check" id="recetaBox"><input type="checkbox" id="recetaIn"> Con receta</label>
       </div>
       <form id="fNuevo" class="nform" style="margin-top:12px" autocomplete="off">
-        <input id="numIn" class="hidden" placeholder="Nº de Farmatic" inputmode="text" maxlength="14">
+        <input id="numIn" placeholder="Nº de encargo" inputmode="text" maxlength="14">
         <input id="medIn" placeholder="Medicamento o producto" maxlength="120" class="wide">
         <input id="nomIn" placeholder="Nombre y apellidos del paciente" maxlength="60">
         <input id="telIn" placeholder="Teléfono (si lo da)" inputmode="tel" maxlength="20">
@@ -511,14 +511,14 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     tipoSel = b.dataset.tipo;
     $("recetaBox").classList.toggle("hidden", tipoSel === "F");
     document.querySelectorAll("#tipoChips .chip").forEach(c => c.classList.toggle("on", c === b));
-    $("numIn").classList.toggle("hidden", tipoSel !== "F");
+    $("numIn").placeholder = tipoSel === "F" ? "Nº de Farmatic" : "Nº de encargo";
     $("bCrear").textContent = tipoSel === "F" ? "Crear encargo" : "Crear e imprimir ticket";
-    (tipoSel === "F" ? $("numIn") : $("medIn")).focus();
+    $("numIn").focus();
   });
   $("fNuevo").addEventListener("submit", e => { e.preventDefault(); crear(); });
   async function crear(){
     const num = $("numIn").value.trim(), med = $("medIn").value.trim(), nombre = $("nomIn").value.trim().replace(/\s+/g, " "), tel = $("telIn").value.trim();
-    if (tipoSel === "F" && !num) { toast("Escribe el número que da Farmatic"); $("numIn").focus(); return; }
+    if (!num) { toast(tipoSel === "F" ? "Escribe el número que da Farmatic" : "Escribe el número del encargo"); $("numIn").focus(); return; }
     if (!med) { toast("Escribe el medicamento"); $("medIn").focus(); return; }
     if (!nombre) { toast("Escribe el nombre del paciente"); $("nomIn").focus(); return; }
     const ini = iniPaciente(nombre);
