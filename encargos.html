@@ -139,6 +139,7 @@
   .nform .btn{grid-column:1/-1;justify-self:end}
   .med{font-weight:600;margin-top:2px}
   .tel{white-space:nowrap;font-variant-numeric:tabular-nums}
+  .warnBtn{background:var(--red);color:#fff}
   @media (max-width:640px){ .nform{grid-template-columns:1fr} }
 </style>
 </head>
@@ -338,7 +339,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   async function api(a, datos = {}){
     const url = urlScript();
     if (!url || !cfg.clave) throw Object.assign(new Error("Falta configurar este ordenador."), { config:true });
-    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 60000);
     let r;
     try { r = await fetch(url, { method:"POST", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body: JSON.stringify({ a, k: cfg.clave, t: turno?.t, ...datos }), signal: ctl.signal }); }
     catch (e) { throw ctl.signal.aborted ? Object.assign(new Error("Google tarda demasiado en contestar. Inténtalo otra vez."), { red:true }) : e; }
@@ -377,14 +378,38 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       if (op.op === "nuevo") { if (!e) m.set(op.uid, { uid: op.uid, codigo: op.codigo || "…", tipo: op.tipo, ini: op.ini, estado:"nuevo", balda:"", creado: op.ts, creadoPor: op.nombre, mostrador: cfg.mostrador, pendiente:true }); continue; }
       if (!e) continue;
       if (op.op === "paso") { e.estado = op.paso; e[op.paso] = op.ts; e[op.paso + "Por"] = op.nombre; if (op.balda != null) e.balda = op.balda; if (op.paso === "recogido") { e.nombre = ""; e.tel = ""; } }
-      else if (op.op === "atras") { const i = PASOS.indexOf(e.estado); if (i > 0) { e[PASOS[i]] = 0; e[PASOS[i] + "Por"] = ""; if (PASOS[i] === "recibido") e.balda = ""; e.estado = PASOS[i - 1]; } }
+      else if (op.op === "atras") { const i = PASOS.indexOf(e.estado); if (i > 0) { e[PASOS[i]] = 0; e[PASOS[i] + "Por"] = ""; if (PASOS[i] === "recibido") e.balda = ""; if (PASOS[i] === "avisado") { e.aviso2 = e.aviso3 = 0; e.aviso2Por = e.aviso3Por = ""; } e.estado = PASOS[i - 1]; } }
       else if (op.op === "balda") e.balda = op.balda;
+      else if (op.op === "aviso") { const k = op.n === 3 ? "aviso3" : "aviso2"; e[k] = op.ts; e[k + "Por"] = op.nombre; }
       e.pendiente = true;
     }
     lista = [...m.values()];
   }
   const ultimo = e => { for (let i = PASOS.indexOf(e.estado); i >= 0; i--) { const p = PASOS[i]; const t = p === "nuevo" ? e.creado : e[p]; if (t) return { paso:p, t, por: p === "nuevo" ? e.creadoPor : e[p + "Por"] }; } return { paso:"nuevo", t:e.creado, por:e.creadoPor }; };
-  const retrasado = e => { const u = ultimo(e); return e.estado !== "recogido" && PLAZO[e.estado] && Date.now() - u.t > PLAZO[e.estado]; };
+  // avisos al paciente para recoger: 1º al llegar, 2º a los 7 días, 3º a los 15 días
+  const DIA = 86400e3;
+  const tocaAviso = e => {
+    if (e.estado !== "avisado" || !e.avisado) return 0;
+    const t = Date.now() - e.avisado;
+    if (!e.aviso2 && t > 7 * DIA) return 2;
+    if (e.aviso2 && !e.aviso3 && t > 15 * DIA) return 3;
+    return 0;
+  };
+  const avisoTxt = e => {
+    const n = tocaAviso(e); if (n) return `Toca el ${n === 2 ? "2º" : "3er"} aviso (lleva ${hace(e.avisado).replace("hace ", "")} sin recoger)`;
+    if (e.aviso3) return `3 avisos y sin recoger (último ${hace(e.aviso3)})`;
+    return `Avisado y sin recoger: ${hace(e.avisado).replace("hace ", "")}`;
+  };
+  const retrasado = e => {
+    if (e.estado === "recogido") return false;
+    if (e.estado === "avisado") {
+      if (tocaAviso(e)) return true;
+      if (e.aviso3) return Date.now() - e.aviso3 > PLAZO.avisado;
+      if (e.aviso2) return false;
+      return Date.now() - e.avisado > PLAZO.avisado;
+    }
+    const u = ultimo(e); return PLAZO[e.estado] && Date.now() - u.t > PLAZO[e.estado];
+  };
 
   async function refrescar(){
     if (!conectado()) return;
@@ -509,6 +534,17 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       if (tipoSel !== "F") imprimirTicket(lista.find(x => x.uid === op.uid));
       refrescar();
     } catch (e) {
+      // si Google tardó pero sí lo guardó, no hay que crearlo otra vez
+      if (e.red || e instanceof TypeError) {
+        try { await refrescar(); } catch {}
+        const ya = (base.enc || []).find(x => x.uid === op.uid);
+        if (ya) {
+          ["numIn","medIn","nomIn","telIn"].forEach(id => $(id).value = ""); $("recetaIn").checked = false;
+          toast(`Encargo ${ya.codigo} creado`); banner(null); flashUid = op.uid; renderAll();
+          if (ya.tipo !== "F") imprimirTicket(lista.find(x => x.uid === op.uid));
+          return;
+        }
+      }
       const m = e instanceof TypeError ? "Sin conexión: no se puede crear el número. Inténtalo de nuevo." : e.message;
       toast(m); banner("No se ha creado el encargo: " + m);
     } finally { $("bCrear").disabled = false; $("bCrear").textContent = txtBtn; }
@@ -550,8 +586,9 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   function menu(u){
     const e = lista.find(x => x.uid === u); if (!e) return;
     const hist = PASOS.map(p => { const t = p === "nuevo" ? e.creado : e[p]; const por = p === "nuevo" ? e.creadoPor : e[p + "Por"]; return `<tr><td>${ETQ[p]}${p === "recibido" && e.balda ? ` <span class="mini">(${esc(e.balda)})</span>` : ""}</td><td class="mini">${t ? esc(fmtDT(t)) : "—"}</td><td>${por ? `<span class="pin"><i>${esc(iniciales(por))}</i>${esc(por)}</span>` : ""}</td></tr>`; }).join("");
+    const extra = [[2, e.aviso2, e.aviso2Por], [3, e.aviso3, e.aviso3Por]].filter(x => x[1]).map(([n, t, por]) => `<tr><td>${n === 2 ? "2º" : "3er"} aviso</td><td class="mini">${esc(fmtDT(t))}</td><td>${por ? `<span class="pin"><i>${esc(iniciales(por))}</i>${esc(por)}</span>` : ""}</td></tr>`).join("");
     modal(`<h2>${esc(e.codigo)} · ${esc(e.med || e.ini)}</h2><p style="margin:-4px 0 4px">${esc(e.nombre || e.ini)}${e.tel ? " · ☎ " + esc(telFmt(e.tel)) : ""}</p><p class="mini" style="margin-top:0">${esc(TIPO[e.tipo] || "")}${e.mostrador ? " · apuntado en " + esc(e.mostrador) : ""}</p>
-      <table>${hist}</table>
+      <table>${hist}${extra}</table>
       <div class="row" style="margin-top:14px">
         ${e.tipo !== "F" ? `<button class="btn ghost sm" id="mTicket" type="button">Reimprimir ticket</button>` : ""}
         ${e.balda ? `<button class="btn ghost sm" id="mEtq" type="button">Imprimir etiqueta</button>` : ""}
@@ -604,7 +641,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       td{border-bottom:1px solid #d3e3e0;padding:5px 6px} tr{break-inside:avoid} tr.late td{background:#f8e1e1} td.box{width:16px;border:1px solid #1e3443}
     </style></head><body><div class="h"><img src="${LOGO()}"><div><h1>Encargos en curso</h1><div class="m">Farmacia San Antonio · ${rows.length} encargos · ${esc(fmtDT(Date.now()))}</div></div></div>
     <table><thead><tr><th>Nº</th><th>Medicamento</th><th>Paciente</th><th>Tipo · fecha</th><th>Estado</th><th>Último paso</th><th>✓</th></tr></thead><tbody>${filas || `<tr><td colspan="7">No hay encargos en curso.</td></tr>`}</tbody></table>
-    <p class="m">En rojo = retrasado. Plazos: pedir 3 h · recibir 24 h · avisar 4 h desde que se recibe · recoger 48 h desde el aviso.</p></body></html>`;
+    <p class="m">En rojo = retrasado. Plazos: pedir 3 h · recibir 24 h · avisar 4 h desde que se recibe · recoger 48 h desde el aviso; 2º aviso a los 7 días y 3º a los 15.</p></body></html>`;
   }
   $("bPrintList").onclick = () => imprimirHTML(informeHTML());
   $("bSaveList").onclick = () => {
@@ -640,9 +677,9 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       const u = ultimo(e), late = retrasado(e);
       return `<tr class="${late ? "late" : ""}${flashUid === e.uid ? " flash" : ""}">
         <td><span class="code">${esc(e.codigo)}</span> ${tipoPill(e.tipo)}<div class="med">${esc(e.med || "")}</div><div class="mini">${esc(e.nombre || e.ini)}${e.tel ? ` · <span class="tel">☎ ${esc(telFmt(e.tel))}</span>` : ""}${e.pendiente ? " · enviando…" : ""}</div><div class="mini">Apuntado el ${esc(fmtDT(e.creado))}</div></td>
-        <td>${estPill(e)}${e.balda ? `<div class="mini">📦 ${esc(e.balda)}</div>` : ""}${late ? `<div class="mini warnTxt">Retraso en ${esc(PLAZO_TXT[e.estado])}: ${esc(hace(u.t).replace("hace ", ""))}</div>` : ""}</td>
+        <td>${estPill(e)}${e.balda ? `<div class="mini">📦 ${esc(e.balda)}</div>` : ""}${late ? `<div class="mini warnTxt">${e.estado === "avisado" ? esc(avisoTxt(e)) : `Retraso en ${esc(PLAZO_TXT[e.estado])}: ${esc(hace(u.t).replace("hace ", ""))}`}</div>` : ""}${!late && e.aviso2 ? `<div class="mini">${e.aviso3 ? "3 avisos" : "2 avisos"}</div>` : ""}</td>
         <td class="hide-m mini">${esc(hace(u.t))}${u.por ? `<br><span class="pin"><i>${esc(iniciales(u.por))}</i>${esc(u.por)}</span>` : ""}</td>
-        <td><div class="acts"><button class="btn sm" data-sig="${esc(e.uid)}" type="button">${SIG[e.estado]}</button><button class="btn ghost sm" data-menu="${esc(e.uid)}" type="button" title="Más">⋯</button></div></td></tr>`;
+        <td><div class="acts">${tocaAviso(e) ? `<button class="btn sm warnBtn" data-aviso="${esc(e.uid)}" data-n="${tocaAviso(e)}" type="button">${tocaAviso(e) === 2 ? "2º" : "3er"} aviso hecho</button>` : ""}<button class="btn sm" data-sig="${esc(e.uid)}" type="button">${SIG[e.estado]}</button><button class="btn ghost sm" data-menu="${esc(e.uid)}" type="button" title="Más">⋯</button></div></td></tr>`;
     }).join("") || `<tr><td colspan="4" class="empty">${act.length ? "Ningún encargo coincide." : "No hay encargos en curso."}</td></tr>`;
     flashUid = null;
   }
@@ -661,6 +698,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   $("buscar2").addEventListener("input", renderRecog);
   document.addEventListener("click", e => {
     const s = e.target.closest("[data-sig]"); if (s) return siguiente(s.dataset.sig);
+    const av = e.target.closest("[data-aviso]"); if (av) return conTurno(() => { const n = +av.dataset.n; encolar({ op:"aviso", uid: av.dataset.aviso, n }); toast(`${n === 2 ? "2º" : "3er"} aviso apuntado`); });
     const m = e.target.closest("[data-menu]"); if (m) return menu(m.dataset.menu);
   });
 
