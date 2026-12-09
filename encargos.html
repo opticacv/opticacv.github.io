@@ -133,6 +133,13 @@
   .navlink{margin-left:auto;padding:10px 12px;color:var(--muted);text-decoration:none;font-weight:500;white-space:nowrap}
   .navlink:hover{color:var(--acc)}
   .modal table td{padding:7px 6px}
+  .nform{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .nform #numIn{grid-column:1/-1;max-width:220px}
+  .nform .wide{grid-column:1/-1}
+  .nform .btn{grid-column:1/-1;justify-self:end}
+  .med{font-weight:600;margin-top:2px}
+  .tel{white-space:nowrap;font-variant-numeric:tabular-nums}
+  @media (max-width:640px){ .nform{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
@@ -190,12 +197,14 @@
         <button class="chip" data-tipo="WL" type="button" role="radio">WhatsApp sin receta · WL</button>
         <button class="chip" data-tipo="F" type="button" role="radio">Presencial · Farmatic</button>
       </div>
-      <form id="fNuevo" class="row" style="margin-top:12px" autocomplete="off">
-        <input id="numIn" class="hidden" placeholder="Nº de Farmatic" style="flex:0 1 180px" inputmode="text">
-        <input id="iniIn" placeholder="Iniciales del paciente (p. ej. C. F.)" style="flex:1 1 220px" maxlength="8">
+      <form id="fNuevo" class="nform" style="margin-top:12px" autocomplete="off">
+        <input id="numIn" class="hidden" placeholder="Nº de Farmatic" inputmode="text" maxlength="14">
+        <input id="medIn" placeholder="Medicamento o producto" maxlength="120" class="wide">
+        <input id="nomIn" placeholder="Nombre y apellidos del paciente" maxlength="60">
+        <input id="telIn" placeholder="Teléfono" inputmode="tel" maxlength="20">
         <button class="btn" id="bCrear">Crear e imprimir ticket</button>
       </form>
-      <div class="hint" id="nuevoHint">Solo iniciales: el nombre y el teléfono del paciente se quedan en WhatsApp o en Farmatic, no aquí.</div>
+      <div class="hint" id="nuevoHint">El nombre y el teléfono se borran solos cuando el encargo se marca como <b>Recogido</b>. Solo se ven en la farmacia.</div>
     </div>
 
     <div class="card">
@@ -207,7 +216,7 @@
         </div>
       </div>
       <div class="row" style="margin-bottom:10px">
-        <input id="buscar" placeholder="Buscar: número (WR-012, 12, F-…) o iniciales" style="flex:1 1 260px">
+        <input id="buscar" placeholder="Buscar: número (WR-012, 12…), nombre, teléfono o medicamento" style="flex:1 1 260px">
       </div>
       <div class="chips" id="filtros" style="margin-bottom:8px"></div>
       <div class="tablewrap"><table>
@@ -221,7 +230,7 @@
   <section id="v-recogidos" class="hidden">
     <div class="card">
       <h2>Recogidos (últimos 90 días)</h2>
-      <input id="buscar2" placeholder="Buscar por número o iniciales" style="width:100%;margin-bottom:10px">
+      <input id="buscar2" placeholder="Buscar por número o medicamento" style="width:100%;margin-bottom:10px">
       <div class="tablewrap"><table>
         <thead><tr><th>Encargo</th><th>Recogido</th><th class="hide-m">Pasos</th><th></th></tr></thead>
         <tbody id="tRecog"></tbody>
@@ -311,6 +320,8 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
   const norm = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const iniPaciente = n => String(n || "").trim().split(/\s+/).map(w => w.charAt(0)).join("").toUpperCase().slice(0, 4);
+  const telFmt = t => { const d = String(t || "").replace(/\s/g, ""); return /^\d{9}$/.test(d) ? d.replace(/(\d{3})(\d{2})(\d{2})(\d{2})/, "$1 $2 $3 $4") : String(t || ""); };
   const iniciales = n => String(n||"?").trim().split(/\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase() || "?";
   const fmtDate = t => new Date(t).toLocaleDateString("es-ES", { day:"2-digit", month:"2-digit", year:"2-digit" });
   const fmtTime = t => new Date(t).toLocaleTimeString("es-ES", { hour:"2-digit", minute:"2-digit" });
@@ -324,8 +335,12 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   async function api(a, datos = {}){
     const url = urlScript();
     if (!url || !cfg.clave) throw Object.assign(new Error("Falta configurar este ordenador."), { config:true });
-    const r = await fetch(url, { method:"POST", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body: JSON.stringify({ a, k: cfg.clave, t: turno?.t, ...datos }) });
-    let j; try { j = await r.json(); } catch { throw Object.assign(new Error("Respuesta no válida del script."), { red:true }); }
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
+    let r;
+    try { r = await fetch(url, { method:"POST", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body: JSON.stringify({ a, k: cfg.clave, t: turno?.t, ...datos }), signal: ctl.signal }); }
+    catch (e) { throw ctl.signal.aborted ? Object.assign(new Error("Google tarda demasiado en contestar. Inténtalo otra vez."), { red:true }) : e; }
+    finally { clearTimeout(tm); }
+    let j; try { j = await r.json(); } catch { throw Object.assign(new Error("Respuesta no válida del servidor (" + r.status + ")."), { red:true }); }
     if (j.error) throw new Error(j.error);
     return j;
   }
@@ -358,7 +373,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       const e = m.get(op.uid);
       if (op.op === "nuevo") { if (!e) m.set(op.uid, { uid: op.uid, codigo: op.codigo || "…", tipo: op.tipo, ini: op.ini, estado:"nuevo", balda:"", creado: op.ts, creadoPor: op.nombre, mostrador: cfg.mostrador, pendiente:true }); continue; }
       if (!e) continue;
-      if (op.op === "paso") { e.estado = op.paso; e[op.paso] = op.ts; e[op.paso + "Por"] = op.nombre; if (op.balda != null) e.balda = op.balda; }
+      if (op.op === "paso") { e.estado = op.paso; e[op.paso] = op.ts; e[op.paso + "Por"] = op.nombre; if (op.balda != null) e.balda = op.balda; if (op.paso === "recogido") { e.nombre = ""; e.tel = ""; } }
       else if (op.op === "atras") { const i = PASOS.indexOf(e.estado); if (i > 0) { e[PASOS[i]] = 0; e[PASOS[i] + "Por"] = ""; if (PASOS[i] === "recibido") e.balda = ""; e.estado = PASOS[i - 1]; } }
       else if (op.op === "balda") e.balda = op.balda;
       e.pendiente = true;
@@ -454,7 +469,9 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     $("mostradorTxt").textContent = cfg.mostrador || "Este ordenador";
   }
   $("pin-go").onclick = () => abrirPinVendedor();
-  $("pin-out").onclick = () => { const n = turno?.nombre; turno = null; ls.set("faltas-turno", null); $("pin-msg").textContent = n ? `${n} ha salido.` : ""; staffUI(); };
+  // el PIN se pide solo al entrar en la app (y al cambiar de vendedor); después no se vuelve a pedir
+  function pedirEntrada(){ tecladoPin({ titulo:"Encargos", sub:"Teclea tu PIN para entrar.", onPin: entrar }); }
+  $("pin-out").onclick = () => { const n = turno?.nombre; turno = null; ls.set("faltas-turno", null); $("pin-msg").textContent = n ? `${n} ha salido.` : ""; staffUI(); pedirEntrada(); };
 
   // ---------- nuevo encargo ----------
   $("tipoChips").addEventListener("click", e => {
@@ -463,30 +480,34 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     document.querySelectorAll("#tipoChips .chip").forEach(c => c.classList.toggle("on", c === b));
     $("numIn").classList.toggle("hidden", tipoSel !== "F");
     $("bCrear").textContent = tipoSel === "F" ? "Crear encargo" : "Crear e imprimir ticket";
-    (tipoSel === "F" ? $("numIn") : $("iniIn")).focus();
+    (tipoSel === "F" ? $("numIn") : $("medIn")).focus();
   });
   $("fNuevo").addEventListener("submit", e => { e.preventDefault(); crear(); });
   async function crear(){
-    const ini = $("iniIn").value.trim().toUpperCase(), num = $("numIn").value.trim();
+    const num = $("numIn").value.trim(), med = $("medIn").value.trim(), nombre = $("nomIn").value.trim().replace(/\s+/g, " "), tel = $("telIn").value.trim();
     if (tipoSel === "F" && !num) { toast("Escribe el número que da Farmatic"); $("numIn").focus(); return; }
-    if (!ini) { toast("Escribe las iniciales del paciente"); $("iniIn").focus(); return; }
+    if (!med) { toast("Escribe el medicamento"); $("medIn").focus(); return; }
+    if (!nombre) { toast("Escribe el nombre del paciente"); $("nomIn").focus(); return; }
+    if (tel.replace(/\D/g, "").length < 9) { toast("Escribe el teléfono (9 cifras)"); $("telIn").focus(); return; }
+    const ini = iniPaciente(nombre);
     if (!turno) { pendiente = crear; abrirPinVendedor("Teclea tu PIN para crear el encargo."); return; }
-    const op = { op:"nuevo", uid: uid(), tipo: tipoSel, ini, num, mostrador: cfg.mostrador, t: turno.t, nombre: turno.nombre, ts: Date.now() };
-    $("bCrear").disabled = true;
+    const op = { op:"nuevo", uid: uid(), tipo: tipoSel, ini, num, paciente: nombre, tel, med, mostrador: cfg.mostrador, t: turno.t, nombre: turno.nombre, ts: Date.now() };
+    $("bCrear").disabled = true; const txtBtn = $("bCrear").textContent; $("bCrear").textContent = "Creando…";
     try {
       const r = await api("encLote", { ops:[op] });
       if (r.rechazadas) throw new Error("No se ha podido crear. Vuelve a poner tu PIN.");
       const codigo = r.codigos[op.uid];
-      $("iniIn").value = ""; $("numIn").value = "";
+      ["numIn","medIn","nomIn","telIn"].forEach(id => $(id).value = "");
       flashUid = op.uid;
-      base.enc.push({ uid: op.uid, codigo, tipo: op.tipo, ini, estado:"nuevo", balda:"", creado: op.ts, creadoPor: turno.nombre, mostrador: cfg.mostrador });
+      base.enc.push({ uid: op.uid, codigo, tipo: op.tipo, ini, nombre, tel, med, estado:"nuevo", balda:"", creado: op.ts, creadoPor: turno.nombre, mostrador: cfg.mostrador });
       aplicarCola(); renderAll();
       toast(`Encargo ${codigo} creado`);
       if (tipoSel !== "F") imprimirTicket(lista.find(x => x.uid === op.uid));
       refrescar();
     } catch (e) {
-      toast(e instanceof TypeError ? "Sin conexión: no se puede crear el número. Inténtalo de nuevo." : e.message);
-    } finally { $("bCrear").disabled = false; }
+      const m = e instanceof TypeError ? "Sin conexión: no se puede crear el número. Inténtalo de nuevo." : e.message;
+      toast(m); banner("No se ha creado el encargo: " + m);
+    } finally { $("bCrear").disabled = false; $("bCrear").textContent = txtBtn; }
   }
 
   // ---------- pasos ----------
@@ -517,7 +538,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   }
   function confirmarRecogida(e){
     const txt = e.tipo === "F" ? "Comprueba el <b>ticket de Farmatic</b> o el <b>nombre</b> del paciente." : "Comprueba el <b>ticket</b> o el <b>número de encargo</b> que trae el paciente.";
-    modal(`<h2>Entregar ${esc(e.codigo)}</h2><p>${txt}</p><p class="mini">Iniciales: <b>${esc(e.ini)}</b>${e.balda ? ` · Está en <b>${esc(e.balda)}</b>` : ""}</p>
+    modal(`<h2>Entregar ${esc(e.codigo)}</h2><p>${txt}</p><p><b>${esc(e.med || "")}</b><br>${esc(e.nombre || e.ini)}${e.tel ? " · ☎ " + esc(telFmt(e.tel)) : ""}${e.balda ? `<br>Está en <b>${esc(e.balda)}</b>` : ""}</p><p class="mini">Al marcarlo recogido se borran el nombre y el teléfono.</p>
       ${e.tipo === "WR" ? `<p class="mini">Con receta: se dispensa en el mostrador con la tarjeta sanitaria.</p>` : ""}
       <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn ghost" data-cerrar type="button">Cancelar</button><button class="btn" id="bOkRec" type="button">Comprobado: recogido</button></div>`);
     $("bOkRec").onclick = () => { cerrarModal(); encolar({ op:"paso", uid: e.uid, paso:"recogido" }); toast(`${e.codigo}: recogido`); };
@@ -525,7 +546,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   function menu(u){
     const e = lista.find(x => x.uid === u); if (!e) return;
     const hist = PASOS.map(p => { const t = p === "nuevo" ? e.creado : e[p]; const por = p === "nuevo" ? e.creadoPor : e[p + "Por"]; return `<tr><td>${ETQ[p]}${p === "recibido" && e.balda ? ` <span class="mini">(${esc(e.balda)})</span>` : ""}</td><td class="mini">${t ? esc(fmtDT(t)) : "—"}</td><td>${por ? `<span class="pin"><i>${esc(iniciales(por))}</i>${esc(por)}</span>` : ""}</td></tr>`; }).join("");
-    modal(`<h2>${esc(e.codigo)} · ${esc(e.ini)}</h2><p class="mini" style="margin-top:-6px">${esc(TIPO[e.tipo] || "")}${e.mostrador ? " · apuntado en " + esc(e.mostrador) : ""}</p>
+    modal(`<h2>${esc(e.codigo)} · ${esc(e.med || e.ini)}</h2><p style="margin:-4px 0 4px">${esc(e.nombre || e.ini)}${e.tel ? " · ☎ " + esc(telFmt(e.tel)) : ""}</p><p class="mini" style="margin-top:0">${esc(TIPO[e.tipo] || "")}${e.mostrador ? " · apuntado en " + esc(e.mostrador) : ""}</p>
       <table>${hist}</table>
       <div class="row" style="margin-top:14px">
         ${e.tipo !== "F" ? `<button class="btn ghost sm" id="mTicket" type="button">Reimprimir ticket</button>` : ""}
@@ -559,26 +580,26 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     if (!e) return;
     imprimirHTML(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Ticket ${esc(e.codigo)}</title><style>${ticketCSS}</style></head><body><div class="t">
       <img src="${LOGO()}"><h1>Farmacia San Antonio</h1><div class="s">Ticket de encargo</div>
-      <div class="c">${esc(e.codigo)}</div><div class="s">${esc(TIPO[e.tipo] || "")} · ${esc(e.ini)}</div>
+      <div class="c">${esc(e.codigo)}</div><div class="s" style="font-size:11pt;font-weight:700">${esc(e.med || "")}</div><div class="s">${esc(TIPO[e.tipo] || "")} · ${esc(e.ini)}</div>
       <div class="s">${esc(fmtDT(e.creado || Date.now()))}</div><hr>
       <div class="s">Guarde este ticket: le avisaremos cuando su encargo esté listo.${e.tipo === "WR" ? "<br>Para recogerlo, traiga su tarjeta sanitaria." : ""}</div></div></body></html>`);
   }
   function imprimirEtiqueta(e){
     if (!e) return;
     imprimirHTML(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Etiqueta ${esc(e.codigo)}</title><style>${ticketCSS}</style></head><body><div class="t">
-      <div class="c">${esc(e.codigo)}</div><div class="s" style="font-size:13pt;font-weight:700">${esc(e.ini)}</div>
+      <div class="c">${esc(e.codigo)}</div><div class="s" style="font-size:13pt;font-weight:700">${esc(e.nombre || e.ini)}</div><div class="s">${esc(e.med || "")}${e.tel ? " · ☎ " + esc(telFmt(e.tel)) : ""}</div>
       ${e.balda ? `<div class="b">${esc(e.balda)}</div>` : ""}<div class="s" style="margin-top:2mm">${esc(TIPO[e.tipo] || "")} · recibido ${esc(fmtDT(e.recibido || Date.now()))}</div></div></body></html>`);
   }
   function informeHTML(){
     const rows = filtrar(lista.filter(e => e.estado !== "recogido"));
-    const filas = rows.map(e => { const u = ultimo(e); return `<tr class="${retrasado(e) ? "late" : ""}"><td><b>${esc(e.codigo)}</b></td><td>${esc(e.ini)}</td><td>${esc(TIPO[e.tipo] || "")}</td><td>${esc(ETQ[e.estado])}${e.balda ? " · " + esc(e.balda) : ""}</td><td>${esc(fmtDT(u.t))}${u.por ? " · " + esc(u.por) : ""}</td><td class="box"></td></tr>`; }).join("");
+    const filas = rows.map(e => { const u = ultimo(e); return `<tr class="${retrasado(e) ? "late" : ""}"><td><b>${esc(e.codigo)}</b></td><td>${esc(e.med || "")}</td><td>${esc(e.nombre || e.ini)}${e.tel ? "<br>" + esc(telFmt(e.tel)) : ""}</td><td>${esc(e.tipo)}</td><td>${esc(ETQ[e.estado])}${e.balda ? " · " + esc(e.balda) : ""}</td><td>${esc(fmtDT(u.t))}${u.por ? " · " + esc(u.por) : ""}</td><td class="box"></td></tr>`; }).join("");
     return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Encargos en curso</title><style>
       @page{size:A4;margin:12mm} body{font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#1e3443;font-size:10.5pt;margin:0}
       .h{display:flex;align-items:center;gap:12px;border-bottom:3px solid #8ad1c9;padding-bottom:8px;margin-bottom:10px} .h img{width:48px;height:48px;border-radius:50%} h1{margin:0;font-size:17pt;color:#2a7a72}
       .m{color:#5a6d76;font-size:9.5pt} table{width:100%;border-collapse:collapse} th{background:#e3f5f2;text-align:left;font-size:8.5pt;text-transform:uppercase;padding:5px 6px}
       td{border-bottom:1px solid #d3e3e0;padding:5px 6px} tr{break-inside:avoid} tr.late td{background:#f8e1e1} td.box{width:16px;border:1px solid #1e3443}
     </style></head><body><div class="h"><img src="${LOGO()}"><div><h1>Encargos en curso</h1><div class="m">Farmacia San Antonio · ${rows.length} encargos · ${esc(fmtDT(Date.now()))}</div></div></div>
-    <table><thead><tr><th>Nº</th><th>Iniciales</th><th>Tipo</th><th>Estado</th><th>Último paso</th><th>✓</th></tr></thead><tbody>${filas || `<tr><td colspan="6">No hay encargos en curso.</td></tr>`}</tbody></table>
+    <table><thead><tr><th>Nº</th><th>Medicamento</th><th>Paciente</th><th>Tipo</th><th>Estado</th><th>Último paso</th><th>✓</th></tr></thead><tbody>${filas || `<tr><td colspan="7">No hay encargos en curso.</td></tr>`}</tbody></table>
     <p class="m">En rojo = retrasado. Plazos: pedir 3 h · recibir 24 h · avisar 4 h desde que se recibe · recoger 48 h desde el aviso.</p></body></html>`;
   }
   $("bPrintList").onclick = () => imprimirHTML(informeHTML());
@@ -598,8 +619,10 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       if (PASOS.includes(filtro) && e.estado !== filtro) return false;
       if (!q) return true;
       const c = norm(e.codigo).replace(/\s/g, ""), i = norm(e.ini).replace(/[\s.]/g, "");
-      if (/^\d+$/.test(q)) return c.replace(/\D/g, "").replace(/^0+/, "") === q.replace(/^0+/, "");
-      return c.includes(q) || c.replace("-", "").includes(q) || i.includes(q.replace(/\./g, ""));
+      if (/^\d{1,3}$/.test(q)) return c.replace(/\D/g, "").replace(/^0+/, "") === q.replace(/^0+/, "");
+      if (/^\d+$/.test(q)) return c.replace(/\D/g, "") === q || String(e.tel || "").replace(/\D/g, "").includes(q);
+      if (/^\d{4,}$/.test(q) && String(e.tel || "").replace(/\D/g, "").includes(q)) return true;
+      return c.includes(q) || c.replace("-", "").includes(q) || i.includes(q.replace(/\./g, "")) || norm(e.nombre).replace(/\s/g, "").includes(q) || norm(e.med).replace(/\s/g, "").includes(q);
     });
   }
   const tipoPill = t => `<span class="pill tp-${t}">${t === "F" ? "Farmatic" : t}</span>`;
@@ -612,7 +635,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     $("tLista").innerHTML = rows.map(e => {
       const u = ultimo(e), late = retrasado(e);
       return `<tr class="${late ? "late" : ""}${flashUid === e.uid ? " flash" : ""}">
-        <td><span class="code">${esc(e.codigo)}</span> ${tipoPill(e.tipo)}<div class="mini">${esc(e.ini)}${e.pendiente ? " · enviando…" : ""}</div></td>
+        <td><span class="code">${esc(e.codigo)}</span> ${tipoPill(e.tipo)}<div class="med">${esc(e.med || "")}</div><div class="mini">${esc(e.nombre || e.ini)}${e.tel ? ` · <span class="tel">☎ ${esc(telFmt(e.tel))}</span>` : ""}${e.pendiente ? " · enviando…" : ""}</div></td>
         <td>${estPill(e)}${e.balda ? `<div class="mini">📦 ${esc(e.balda)}</div>` : ""}${late ? `<div class="mini warnTxt">Retraso en ${esc(PLAZO_TXT[e.estado])}: ${esc(hace(u.t).replace("hace ", ""))}</div>` : ""}</td>
         <td class="hide-m mini">${esc(hace(u.t))}${u.por ? `<br><span class="pin"><i>${esc(iniciales(u.por))}</i>${esc(u.por)}</span>` : ""}</td>
         <td><div class="acts"><button class="btn sm" data-sig="${esc(e.uid)}" type="button">${SIG[e.estado]}</button><button class="btn ghost sm" data-menu="${esc(e.uid)}" type="button" title="Más">⋯</button></div></td></tr>`;
@@ -621,8 +644,8 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   }
   function renderRecog(){
     const q = norm($("buscar2").value).replace(/\s/g, "");
-    const rows = lista.filter(e => e.estado === "recogido").filter(e => !q || norm(e.codigo).replace(/\s/g, "").includes(q) || norm(e.ini).replace(/[\s.]/g, "").includes(q.replace(/\./g, ""))).sort((a, b) => b.recogido - a.recogido);
-    $("tRecog").innerHTML = rows.map(e => `<tr><td><span class="code">${esc(e.codigo)}</span> ${tipoPill(e.tipo)}<div class="mini">${esc(e.ini)}</div></td>
+    const rows = lista.filter(e => e.estado === "recogido").filter(e => !q || norm(e.codigo).replace(/\s/g, "").includes(q) || norm(e.ini).replace(/[\s.]/g, "").includes(q.replace(/\./g, "")) || norm(e.med).replace(/\s/g, "").includes(q)).sort((a, b) => b.recogido - a.recogido);
+    $("tRecog").innerHTML = rows.map(e => `<tr><td><span class="code">${esc(e.codigo)}</span> ${tipoPill(e.tipo)}<div class="med">${esc(e.med || "")}</div><div class="mini">${esc(e.ini)}</div></td>
       <td class="mini">${esc(fmtDT(e.recogido))}${e.recogidoPor ? `<br><span class="pin"><i>${esc(iniciales(e.recogidoPor))}</i>${esc(e.recogidoPor)}</span>` : ""}</td>
       <td class="hide-m mini">Apuntado ${esc(fmtDate(e.creado))}${e.avisado ? " · avisado " + esc(fmtDate(e.avisado)) : ""}</td>
       <td><button class="btn ghost sm" data-menu="${esc(e.uid)}" type="button">⋯</button></td></tr>`).join("") || `<tr><td colspan="4" class="empty">No hay encargos recogidos.</td></tr>`;
@@ -678,7 +701,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       const r = await api("encEstado");
       ls.set("faltas-clave", cfg.clave); ls.set("faltas-mostrador", cfg.mostrador); ls.set("faltas-demo-on", null);
       copiaCfg.guardar({ url: cfg.url, clave: cfg.clave, mostrador: cfg.mostrador });
-      base = r; cargado = true; staffUI(); renderAll(); setStatus("ok", "Guardado en la hoja"); mostrarVista("lista"); toast("Ordenador configurado");
+      base = r; cargado = true; staffUI(); renderAll(); setStatus("ok", "Guardado en la hoja"); mostrarVista("lista"); toast("Ordenador configurado"); if (!turno) pedirEntrada();
     } catch (e) { Object.assign(cfg, prev); $("cMsg").textContent = e instanceof TypeError || e.red ? "No se puede conectar. Revisa la conexión." : e.message; }
   };
 
@@ -692,9 +715,9 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       cfg.url = c.url || ""; cfg.clave = c.clave; cfg.mostrador = c.mostrador || "Mostrador";
       if (!urlScript()) { cfg.clave = ""; return; }
       ls.set("faltas-clave", cfg.clave); ls.set("faltas-mostrador", cfg.mostrador);
-      mostrarVista("lista"); staffUI(); refrescar(); toast("Configuración recuperada: " + cfg.mostrador);
+      mostrarVista("lista"); staffUI(); refrescar(); toast("Configuración recuperada: " + cfg.mostrador); if (!turno) pedirEntrada();
     }).catch(() => {});
-  } else { refrescar(); copiaCfg.guardar({ url: cfg.url, clave: cfg.clave, mostrador: cfg.mostrador }); }
+  } else { refrescar(); copiaCfg.guardar({ url: cfg.url, clave: cfg.clave, mostrador: cfg.mostrador }); if (!turno) pedirEntrada(); }
   setInterval(() => { if (conectado() && !document.hidden) refrescar(); else if (conectado()) renderLista(); }, REFRESCO);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && conectado()) refrescar(); });
 })();
