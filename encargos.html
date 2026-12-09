@@ -289,7 +289,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   const PASOS = ["nuevo", "pedido", "recibido", "avisado", "recogido"];
   const ETQ = { nuevo:"Apuntado", pedido:"Pedido", recibido:"Recibido", avisado:"Avisado", recogido:"Recogido" };
   const SIG = { nuevo:"Marcar pedido", pedido:"Recibido y avisado", recibido:"Avisado al paciente", avisado:"Recogido" };
-  const TIPO = { WR:"WhatsApp · con receta", WL:"WhatsApp", F:"Presencial (Farmatic)" };
+  const TIPO = { WR:"WhatsApp · con receta", WL:"WhatsApp", F:"Presencial (Farmatic)", FR:"Presencial (Farmatic) · con receta" };
   const REFRESCO = 15000;
   const BALDAS = ["1.1","1.2","1.3","1.4","2.1","2.2","2.3","2.4","3.1","3.2","3.3","Nevera"];
   // plazos máximos de cada paso: si se pasan, el encargo sale en rojo
@@ -377,7 +377,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const m = new Map(base.enc.map(e => [e.uid, { ...e }]));
     for (const op of cola) {
       const e = m.get(op.uid);
-      if (op.op === "nuevo") { if (!e) m.set(op.uid, { uid: op.uid, codigo: op.codigo || "…", tipo: op.tipo, ini: op.ini, estado:"nuevo", balda:"", creado: op.ts, creadoPor: op.nombre, mostrador: cfg.mostrador, pendiente:true }); continue; }
+      if (op.op === "nuevo") { if (!e) m.set(op.uid, { uid: op.uid, codigo: op.codigo || "…", tipo: op.tipo, ini: op.ini, nombre: op.paciente, tel: op.tel, med: op.med, estado:"nuevo", balda:"", creado: op.ts, creadoPor: op.nombre, mostrador: cfg.mostrador, pendiente:true }); continue; }
       if (!e) continue;
       if (op.op === "paso") { e.estado = op.paso; e[op.paso] = op.ts; e[op.paso + "Por"] = op.nombre; if (op.balda != null) e.balda = op.balda; if (op.paso === "recogido") { e.nombre = ""; e.tel = ""; } }
       else if (op.op === "atras") { const i = PASOS.indexOf(e.estado); if (i > 0) { e[PASOS[i]] = 0; e[PASOS[i] + "Por"] = ""; if (PASOS[i] === "recibido") e.balda = ""; if (PASOS[i] === "avisado") { e.aviso2 = e.aviso3 = 0; e.aviso2Por = e.aviso3Por = ""; } e.estado = PASOS[i - 1]; } }
@@ -509,7 +509,6 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   $("tipoChips").addEventListener("click", e => {
     const b = e.target.closest("[data-tipo]"); if (!b) return;
     tipoSel = b.dataset.tipo;
-    $("recetaBox").classList.toggle("hidden", tipoSel === "F");
     document.querySelectorAll("#tipoChips .chip").forEach(c => c.classList.toggle("on", c === b));
     $("numIn").placeholder = tipoSel === "F" ? "Nº de Farmatic" : "Nº de encargo";
     $("bCrear").textContent = tipoSel === "F" ? "Crear encargo" : "Crear e imprimir ticket";
@@ -523,35 +522,17 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     if (!nombre) { toast("Escribe el nombre del paciente"); $("nomIn").focus(); return; }
     const ini = iniPaciente(nombre);
     if (!turno) { pendiente = crear; abrirPinVendedor("Teclea tu PIN para crear el encargo."); return; }
-    const tipo = tipoSel === "F" ? "F" : ($("recetaIn").checked ? "WR" : "WL");
+    const receta = $("recetaIn").checked, tipo = tipoSel === "F" ? (receta ? "FR" : "F") : (receta ? "WR" : "WL");
     const op = { op:"nuevo", uid: uid(), tipo, ini, num, paciente: nombre, tel, med, mostrador: cfg.mostrador, t: turno.t, nombre: turno.nombre, ts: Date.now() };
-    $("bCrear").disabled = true; const txtBtn = $("bCrear").textContent; $("bCrear").textContent = "Creando…";
-    try {
-      const r = await api("encLote", { ops:[op] });
-      if (r.rechazadas) throw new Error("No se ha podido crear. Vuelve a poner tu PIN.");
-      const codigo = r.codigos[op.uid];
-      ["numIn","medIn","nomIn","telIn"].forEach(id => $(id).value = ""); $("recetaIn").checked = false;
-      flashUid = op.uid;
-      base.enc.push({ uid: op.uid, codigo, tipo: op.tipo, ini, nombre, tel, med, estado:"nuevo", balda:"", creado: op.ts, creadoPor: turno.nombre, mostrador: cfg.mostrador });
-      aplicarCola(); renderAll();
-      toast(`Encargo ${codigo} creado`);
-      if (tipoSel !== "F") imprimirTicket(lista.find(x => x.uid === op.uid));
-      refrescar();
-    } catch (e) {
-      // si Google tardó pero sí lo guardó, no hay que crearlo otra vez
-      if (e.red || e instanceof TypeError) {
-        try { await refrescar(); } catch {}
-        const ya = (base.enc || []).find(x => x.uid === op.uid);
-        if (ya) {
-          ["numIn","medIn","nomIn","telIn"].forEach(id => $(id).value = ""); $("recetaIn").checked = false;
-          toast(`Encargo ${ya.codigo} creado`); banner(null); flashUid = op.uid; renderAll();
-          if (ya.tipo !== "F") imprimirTicket(lista.find(x => x.uid === op.uid));
-          return;
-        }
-      }
-      const m = e instanceof TypeError ? "Sin conexión: no se puede crear el número. Inténtalo de nuevo." : e.message;
-      toast(m); banner("No se ha creado el encargo: " + m);
-    } finally { $("bCrear").disabled = false; $("bCrear").textContent = txtBtn; }
+    const codigo = (tipoSel === "F" ? "F-" : "W-") + num.replace(/[^A-Za-z0-9-]/g, "").slice(0, 14).replace(/^(F|W[RL]?)-?/i, "");
+    op.codigo = codigo;
+    // se apunta al momento y se envía a Google por detrás (no hay que esperar)
+    encolar(op);
+    ["numIn","medIn","nomIn","telIn"].forEach(id => $(id).value = ""); $("recetaIn").checked = false;
+    flashUid = op.uid; renderAll();
+    toast(`Encargo ${codigo} creado`);
+    if (tipoSel !== "F") imprimirTicket(lista.find(x => x.uid === op.uid));
+    $("numIn").focus();
   }
 
   // ---------- pasos ----------
@@ -608,9 +589,9 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     });
   }
   function confirmarRecogida(e){
-    const txt = e.tipo === "F" ? "Comprueba el <b>ticket de Farmatic</b> o el <b>nombre</b> del paciente." : "Comprueba el <b>ticket</b> o el <b>número de encargo</b> que trae el paciente.";
+    const txt = e.tipo.charAt(0) === "F" ? "Comprueba el <b>ticket de Farmatic</b> o el <b>nombre</b> del paciente." : "Comprueba el <b>ticket</b> o el <b>número de encargo</b> que trae el paciente.";
     modal(`<h2>Entregar ${esc(e.codigo)}</h2><p>${txt}</p><p><b>${esc(e.med || "")}</b><br>${esc(e.nombre || e.ini)}${e.tel ? " · ☎ " + esc(telFmt(e.tel)) : ""}${e.balda ? `<br>Está en <b>${esc(e.balda)}</b>` : ""}</p><p class="mini">Al marcarlo recogido se borran el nombre y el teléfono.</p>
-      ${e.tipo === "WR" ? `<p class="mini">Con receta: se dispensa en el mostrador con la tarjeta sanitaria.</p>` : ""}
+      ${e.tipo === "WR" || e.tipo === "FR" ? `<p class="mini">Con receta: se dispensa en el mostrador con la tarjeta sanitaria.</p>` : ""}
       <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn ghost" data-cerrar type="button">Cancelar</button><button class="btn" id="bOkRec" type="button">Comprobado: recogido</button></div>`);
     $("bOkRec").onclick = () => { cerrarModal(); encolar({ op:"paso", uid: e.uid, paso:"recogido" }); toast(`${e.codigo}: recogido`); };
   }
@@ -621,7 +602,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     modal(`<h2>${esc(e.codigo)} · ${esc(e.med || e.ini)}</h2><p style="margin:-4px 0 4px">${esc(e.nombre || e.ini)}${e.tel ? " · ☎ " + esc(telFmt(e.tel)) : ""}</p><p class="mini" style="margin-top:0">${esc(TIPO[e.tipo] || "")}${e.mostrador ? " · apuntado en " + esc(e.mostrador) : ""}</p>
       <table>${hist}${extra}</table>
       <div class="row" style="margin-top:14px">
-        ${e.tipo !== "F" ? `<button class="btn ghost sm" id="mTicket" type="button">Reimprimir ticket</button>` : ""}
+        ${e.tipo.charAt(0) !== "F" ? `<button class="btn ghost sm" id="mTicket" type="button">Reimprimir ticket</button>` : ""}
         ${e.balda ? `<button class="btn ghost sm" id="mEtq" type="button">Imprimir etiqueta</button>` : ""}
         <button class="btn ghost sm" id="mPaso" type="button">Cambiar de paso</button>
         ${e.estado !== "nuevo" ? `<button class="btn ghost sm" id="mAtras" type="button">Deshacer último paso</button>` : ""}
@@ -699,7 +680,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       return c.includes(q) || c.replace("-", "").includes(q) || i.includes(q.replace(/\./g, "")) || norm(e.nombre).replace(/\s/g, "").includes(q) || norm(e.med).replace(/\s/g, "").includes(q);
     });
   }
-  const tipoPill = t => `<span class="pill tp-${t}">${t === "F" ? "Presencial" : t === "WR" ? "WhatsApp · receta" : "WhatsApp"}</span>`;
+  const tipoPill = t => `<span class="pill tp-${t.charAt(0) === "F" ? "F" : t}">${t === "F" ? "Presencial" : t === "FR" ? "Presencial · receta" : t === "WR" ? "WhatsApp · receta" : "WhatsApp"}</span>`;
   const estPill = e => `<button type="button" class="pill es-${e.estado} pillbtn" data-paso="${esc(e.uid)}" title="Cambiar de paso">${ETQ[e.estado]} ▾</button>`;
   function renderLista(){
     const act = lista.filter(e => e.estado !== "recogido");
