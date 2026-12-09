@@ -206,10 +206,10 @@
         <input id="numIn" placeholder="Nº de encargo" inputmode="text" maxlength="14">
         <input id="medIn" placeholder="Medicamento o producto (puedes pasar el lector)" maxlength="120" class="wide">
         <input id="nomIn" placeholder="Nombre y apellidos del paciente" maxlength="60">
-        <input id="telIn" placeholder="Teléfono (si lo da)" inputmode="tel" maxlength="20">
+        <input id="telIn" placeholder="Teléfono" inputmode="tel" maxlength="20">
         <button class="btn" id="bCrear">Crear e imprimir ticket</button>
       </form>
-      <div class="hint" id="nuevoHint">La fecha se pone sola. El teléfono se puede dejar vacío si no lo quiere dar. El nombre y el teléfono se borran solos cuando el encargo se marca como <b>Recogido</b>. Solo se ven en la farmacia.</div>
+      <div class="hint" id="nuevoHint">La fecha se pone sola. Pide siempre el teléfono. El nombre y el teléfono se borran solos cuando el encargo se marca como <b>Recogido</b>. Solo se ven en la farmacia.</div>
     </div>
 
     <div class="card">
@@ -548,13 +548,20 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     $("bCrear").textContent = tipoSel === "F" ? "Crear encargo" : "Crear e imprimir ticket";
     $("numIn").focus();
   });
-  $("fNuevo").addEventListener("submit", e => { e.preventDefault(); crear(); });
-  async function crear(){
+  $("fNuevo").addEventListener("submit", e => { e.preventDefault(); crear(false); });
+  async function crear(sinTelOk){
     if (codigoANombre() === null) return;
     const num = $("numIn").value.trim(), med = $("medIn").value.trim(), nombre = $("nomIn").value.trim().replace(/\s+/g, " "), tel = $("telIn").value.trim();
     if (!num) { toast(tipoSel === "F" ? "Escribe el número que da Farmatic" : "Escribe el número del encargo"); $("numIn").focus(); return; }
     if (!med) { toast("Escribe el medicamento"); $("medIn").focus(); return; }
     if (!nombre) { toast("Escribe el nombre del paciente"); $("nomIn").focus(); return; }
+    if (!tel && sinTelOk !== true) {   // el teléfono hay que pedirlo siempre; solo se sigue sin él si el paciente no lo quiere dar
+      modal(`<h2>Falta el teléfono</h2><p>Pide siempre el teléfono al paciente para poder avisarle.</p>
+        <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn ghost" id="sinTel" type="button">No lo quiere dar</button><button class="btn" data-cerrar id="ponTel" type="button">Escribir el teléfono</button></div>`);
+      $("ponTel").onclick = () => { cerrarModal(); $("telIn").focus(); };
+      $("sinTel").onclick = () => { cerrarModal(); crear(true); };
+      return;
+    }
     const ini = iniPaciente(nombre);
     if (!turno) { pendiente = crear; abrirPinVendedor("Teclea tu PIN para crear el encargo."); return; }
     const receta = $("recetaIn").checked, tipo = tipoSel === "F" ? (receta ? "FR" : "F") : (receta ? "WR" : "WL");
