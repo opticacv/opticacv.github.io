@@ -201,10 +201,10 @@
         <input id="numIn" class="hidden" placeholder="Nº de Farmatic" inputmode="text" maxlength="14">
         <input id="medIn" placeholder="Medicamento o producto" maxlength="120" class="wide">
         <input id="nomIn" placeholder="Nombre y apellidos del paciente" maxlength="60">
-        <input id="telIn" placeholder="Teléfono" inputmode="tel" maxlength="20">
+        <input id="telIn" placeholder="Teléfono (si lo da)" inputmode="tel" maxlength="20">
         <button class="btn" id="bCrear">Crear e imprimir ticket</button>
       </form>
-      <div class="hint" id="nuevoHint">El nombre y el teléfono se borran solos cuando el encargo se marca como <b>Recogido</b>. Solo se ven en la farmacia.</div>
+      <div class="hint" id="nuevoHint">La fecha se pone sola. El teléfono se puede dejar vacío si no lo quiere dar. El nombre y el teléfono se borran solos cuando el encargo se marca como <b>Recogido</b>. Solo se ven en la farmacia.</div>
     </div>
 
     <div class="card">
@@ -286,6 +286,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   const SIG = { nuevo:"Marcar pedido", pedido:"Ha llegado: recibido", recibido:"Avisado al paciente", avisado:"Recogido" };
   const TIPO = { WR:"WhatsApp con receta", WL:"WhatsApp sin receta", F:"Farmatic (presencial)" };
   const REFRESCO = 15000;
+  const BALDAS = ["1.1","1.2","1.3","1.4","2.1","2.2","2.3","2.4","3.1","3.2","3.3","Nevera"];
   // plazos máximos de cada paso: si se pasan, el encargo sale en rojo
   const H_ = 3600e3;
   const PLAZO = { nuevo: 3 * H_, pedido: 24 * H_, recibido: 4 * H_, avisado: 48 * H_ };
@@ -488,7 +489,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     if (tipoSel === "F" && !num) { toast("Escribe el número que da Farmatic"); $("numIn").focus(); return; }
     if (!med) { toast("Escribe el medicamento"); $("medIn").focus(); return; }
     if (!nombre) { toast("Escribe el nombre del paciente"); $("nomIn").focus(); return; }
-    if (tel.replace(/\D/g, "").length < 9) { toast("Escribe el teléfono (9 cifras)"); $("telIn").focus(); return; }
+    if (tel && tel.replace(/\D/g, "").length < 9) { toast("El teléfono tiene que tener 9 cifras (o déjalo vacío)"); $("telIn").focus(); return; }
     const ini = iniPaciente(nombre);
     if (!turno) { pendiente = crear; abrirPinVendedor("Teclea tu PIN para crear el encargo."); return; }
     const op = { op:"nuevo", uid: uid(), tipo: tipoSel, ini, num, paciente: nombre, tel, med, mostrador: cfg.mostrador, t: turno.t, nombre: turno.nombre, ts: Date.now() };
@@ -523,7 +524,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   function modal(html){ $("modalRoot").innerHTML = `<div class="modal" id="mScrim"><div class="card">${html}</div></div>`; $("mScrim").addEventListener("click", ev => { if (ev.target.id === "mScrim" || ev.target.closest("[data-cerrar]")) cerrarModal(); }); }
   function cerrarModal(){ $("modalRoot").innerHTML = ""; }
   function elegirBalda(e){
-    const bs = base.baldas?.length ? base.baldas : ["Balda 1","Balda 2","Balda 3","Nevera"];
+    const bs = base.baldas?.length ? base.baldas : BALDAS;
     modal(`<h2>${esc(e.codigo)} · ¿Dónde lo guardas?</h2><p class="hint" style="margin-top:0">Elige la balda. Saldrá la etiqueta para la bolsa.</p>
       <div class="chips" id="bChips">${bs.map(b => `<button class="chip" type="button" data-b="${esc(b)}">${esc(b)}</button>`).join("")}</div>
       <label class="check" style="margin-top:12px"><input type="checkbox" id="bEtq" checked> Imprimir etiqueta para la bolsa</label>
@@ -559,7 +560,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     $("mEtq") && ($("mEtq").onclick = () => imprimirEtiqueta(e));
     $("mAtras") && ($("mAtras").onclick = () => conTurno(() => { cerrarModal(); encolar({ op:"atras", uid: e.uid }); toast(`${e.codigo}: vuelve a «${ETQ[PASOS[PASOS.indexOf(e.estado) - 1]]}»`); }));
     $("mBalda") && ($("mBalda").onclick = () => conTurno(() => {
-      const bs = base.baldas?.length ? base.baldas : ["Balda 1"];
+      const bs = base.baldas?.length ? base.baldas : BALDAS;
       modal(`<h2>${esc(e.codigo)} · Cambiar balda</h2><div class="chips" id="bChips">${bs.map(b => `<button class="chip${b === e.balda ? " on" : ""}" type="button" data-b="${esc(b)}">${esc(b)}</button>`).join("")}</div><div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn ghost" data-cerrar type="button">Cancelar</button></div>`);
       $("bChips").addEventListener("click", ev => { const b = ev.target.closest("[data-b]"); if (!b) return; cerrarModal(); encolar({ op:"balda", uid: e.uid, balda: b.dataset.b }); toast(`${e.codigo}: ahora en ${b.dataset.b}`); });
     }));
@@ -592,14 +593,14 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   }
   function informeHTML(){
     const rows = filtrar(lista.filter(e => e.estado !== "recogido"));
-    const filas = rows.map(e => { const u = ultimo(e); return `<tr class="${retrasado(e) ? "late" : ""}"><td><b>${esc(e.codigo)}</b></td><td>${esc(e.med || "")}</td><td>${esc(e.nombre || e.ini)}${e.tel ? "<br>" + esc(telFmt(e.tel)) : ""}</td><td>${esc(e.tipo)}</td><td>${esc(ETQ[e.estado])}${e.balda ? " · " + esc(e.balda) : ""}</td><td>${esc(fmtDT(u.t))}${u.por ? " · " + esc(u.por) : ""}</td><td class="box"></td></tr>`; }).join("");
+    const filas = rows.map(e => { const u = ultimo(e); return `<tr class="${retrasado(e) ? "late" : ""}"><td><b>${esc(e.codigo)}</b></td><td>${esc(e.med || "")}</td><td>${esc(e.nombre || e.ini)}${e.tel ? "<br>" + esc(telFmt(e.tel)) : ""}</td><td>${esc(e.tipo)}<br>${esc(fmtDate(e.creado))}</td><td>${esc(ETQ[e.estado])}${e.balda ? " · " + esc(e.balda) : ""}</td><td>${esc(fmtDT(u.t))}${u.por ? " · " + esc(u.por) : ""}</td><td class="box"></td></tr>`; }).join("");
     return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Encargos en curso</title><style>
       @page{size:A4;margin:12mm} body{font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#1e3443;font-size:10.5pt;margin:0}
       .h{display:flex;align-items:center;gap:12px;border-bottom:3px solid #8ad1c9;padding-bottom:8px;margin-bottom:10px} .h img{width:48px;height:48px;border-radius:50%} h1{margin:0;font-size:17pt;color:#2a7a72}
       .m{color:#5a6d76;font-size:9.5pt} table{width:100%;border-collapse:collapse} th{background:#e3f5f2;text-align:left;font-size:8.5pt;text-transform:uppercase;padding:5px 6px}
       td{border-bottom:1px solid #d3e3e0;padding:5px 6px} tr{break-inside:avoid} tr.late td{background:#f8e1e1} td.box{width:16px;border:1px solid #1e3443}
     </style></head><body><div class="h"><img src="${LOGO()}"><div><h1>Encargos en curso</h1><div class="m">Farmacia San Antonio · ${rows.length} encargos · ${esc(fmtDT(Date.now()))}</div></div></div>
-    <table><thead><tr><th>Nº</th><th>Medicamento</th><th>Paciente</th><th>Tipo</th><th>Estado</th><th>Último paso</th><th>✓</th></tr></thead><tbody>${filas || `<tr><td colspan="7">No hay encargos en curso.</td></tr>`}</tbody></table>
+    <table><thead><tr><th>Nº</th><th>Medicamento</th><th>Paciente</th><th>Tipo · fecha</th><th>Estado</th><th>Último paso</th><th>✓</th></tr></thead><tbody>${filas || `<tr><td colspan="7">No hay encargos en curso.</td></tr>`}</tbody></table>
     <p class="m">En rojo = retrasado. Plazos: pedir 3 h · recibir 24 h · avisar 4 h desde que se recibe · recoger 48 h desde el aviso.</p></body></html>`;
   }
   $("bPrintList").onclick = () => imprimirHTML(informeHTML());
@@ -635,7 +636,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     $("tLista").innerHTML = rows.map(e => {
       const u = ultimo(e), late = retrasado(e);
       return `<tr class="${late ? "late" : ""}${flashUid === e.uid ? " flash" : ""}">
-        <td><span class="code">${esc(e.codigo)}</span> ${tipoPill(e.tipo)}<div class="med">${esc(e.med || "")}</div><div class="mini">${esc(e.nombre || e.ini)}${e.tel ? ` · <span class="tel">☎ ${esc(telFmt(e.tel))}</span>` : ""}${e.pendiente ? " · enviando…" : ""}</div></td>
+        <td><span class="code">${esc(e.codigo)}</span> ${tipoPill(e.tipo)}<div class="med">${esc(e.med || "")}</div><div class="mini">${esc(e.nombre || e.ini)}${e.tel ? ` · <span class="tel">☎ ${esc(telFmt(e.tel))}</span>` : ""}${e.pendiente ? " · enviando…" : ""}</div><div class="mini">Apuntado el ${esc(fmtDT(e.creado))}</div></td>
         <td>${estPill(e)}${e.balda ? `<div class="mini">📦 ${esc(e.balda)}</div>` : ""}${late ? `<div class="mini warnTxt">Retraso en ${esc(PLAZO_TXT[e.estado])}: ${esc(hace(u.t).replace("hace ", ""))}</div>` : ""}</td>
         <td class="hide-m mini">${esc(hace(u.t))}${u.por ? `<br><span class="pin"><i>${esc(iniciales(u.por))}</i>${esc(u.por)}</span>` : ""}</td>
         <td><div class="acts"><button class="btn sm" data-sig="${esc(e.uid)}" type="button">${SIG[e.estado]}</button><button class="btn ghost sm" data-menu="${esc(e.uid)}" type="button" title="Más">⋯</button></div></td></tr>`;
