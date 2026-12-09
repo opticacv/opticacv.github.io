@@ -192,10 +192,12 @@
 
     <div class="card">
       <h2>Nuevo encargo</h2>
-      <div class="chips" id="tipoChips" role="radiogroup" aria-label="Tipo de encargo">
-        <button class="chip on" data-tipo="WR" type="button" role="radio">WhatsApp con receta · WR</button>
-        <button class="chip" data-tipo="WL" type="button" role="radio">WhatsApp sin receta · WL</button>
-        <button class="chip" data-tipo="F" type="button" role="radio">Presencial · Farmatic</button>
+      <div class="row" style="gap:10px;align-items:center">
+        <div class="chips" id="tipoChips" role="radiogroup" aria-label="Tipo de encargo">
+          <button class="chip on" data-tipo="W" type="button" role="radio">WhatsApp</button>
+          <button class="chip" data-tipo="F" type="button" role="radio">Presencial</button>
+        </div>
+        <label class="check" id="recetaBox"><input type="checkbox" id="recetaIn"> Con receta</label>
       </div>
       <form id="fNuevo" class="nform" style="margin-top:12px" autocomplete="off">
         <input id="numIn" class="hidden" placeholder="Nº de Farmatic" inputmode="text" maxlength="14">
@@ -284,7 +286,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   const PASOS = ["nuevo", "pedido", "recibido", "avisado", "recogido"];
   const ETQ = { nuevo:"Apuntado", pedido:"Pedido", recibido:"Recibido", avisado:"Avisado", recogido:"Recogido" };
   const SIG = { nuevo:"Marcar pedido", pedido:"Ha llegado: recibido", recibido:"Avisado al paciente", avisado:"Recogido" };
-  const TIPO = { WR:"WhatsApp con receta", WL:"WhatsApp sin receta", F:"Farmatic (presencial)" };
+  const TIPO = { WR:"WhatsApp · con receta", WL:"WhatsApp", F:"Presencial (Farmatic)" };
   const REFRESCO = 15000;
   const BALDAS = ["1.1","1.2","1.3","1.4","2.1","2.2","2.3","2.4","3.1","3.2","3.3","Nevera"];
   // plazos máximos de cada paso: si se pasan, el encargo sale en rojo
@@ -314,7 +316,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   let cola = ls.json("enc-cola", []);
   const guardarCola = () => ls.set("enc-cola", JSON.stringify(cola));
   let base = ls.json("enc-cache", { enc:[], baldas:[], equipo:[] });
-  let admin = null, adminTimer = null, filtro = "activos", tipoSel = "WR", fails = 0, lockUntil = 0, cargado = false, flashUid = null;
+  let admin = null, adminTimer = null, filtro = "activos", tipoSel = "W", fails = 0, lockUntil = 0, cargado = false, flashUid = null;
 
   // ---------- utilidades ----------
   const $ = id => document.getElementById(id);
@@ -478,6 +480,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   $("tipoChips").addEventListener("click", e => {
     const b = e.target.closest("[data-tipo]"); if (!b) return;
     tipoSel = b.dataset.tipo;
+    $("recetaBox").classList.toggle("hidden", tipoSel === "F");
     document.querySelectorAll("#tipoChips .chip").forEach(c => c.classList.toggle("on", c === b));
     $("numIn").classList.toggle("hidden", tipoSel !== "F");
     $("bCrear").textContent = tipoSel === "F" ? "Crear encargo" : "Crear e imprimir ticket";
@@ -489,16 +492,16 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     if (tipoSel === "F" && !num) { toast("Escribe el número que da Farmatic"); $("numIn").focus(); return; }
     if (!med) { toast("Escribe el medicamento"); $("medIn").focus(); return; }
     if (!nombre) { toast("Escribe el nombre del paciente"); $("nomIn").focus(); return; }
-    if (tel && tel.replace(/\D/g, "").length < 9) { toast("El teléfono tiene que tener 9 cifras (o déjalo vacío)"); $("telIn").focus(); return; }
     const ini = iniPaciente(nombre);
     if (!turno) { pendiente = crear; abrirPinVendedor("Teclea tu PIN para crear el encargo."); return; }
-    const op = { op:"nuevo", uid: uid(), tipo: tipoSel, ini, num, paciente: nombre, tel, med, mostrador: cfg.mostrador, t: turno.t, nombre: turno.nombre, ts: Date.now() };
+    const tipo = tipoSel === "F" ? "F" : ($("recetaIn").checked ? "WR" : "WL");
+    const op = { op:"nuevo", uid: uid(), tipo, ini, num, paciente: nombre, tel, med, mostrador: cfg.mostrador, t: turno.t, nombre: turno.nombre, ts: Date.now() };
     $("bCrear").disabled = true; const txtBtn = $("bCrear").textContent; $("bCrear").textContent = "Creando…";
     try {
       const r = await api("encLote", { ops:[op] });
       if (r.rechazadas) throw new Error("No se ha podido crear. Vuelve a poner tu PIN.");
       const codigo = r.codigos[op.uid];
-      ["numIn","medIn","nomIn","telIn"].forEach(id => $(id).value = "");
+      ["numIn","medIn","nomIn","telIn"].forEach(id => $(id).value = ""); $("recetaIn").checked = false;
       flashUid = op.uid;
       base.enc.push({ uid: op.uid, codigo, tipo: op.tipo, ini, nombre, tel, med, estado:"nuevo", balda:"", creado: op.ts, creadoPor: turno.nombre, mostrador: cfg.mostrador });
       aplicarCola(); renderAll();
@@ -576,7 +579,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     fr.onload = () => setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch { toast("No se pudo abrir la impresión"); } }, 300);
     fr.srcdoc = html;
   }
-  const ticketCSS = `@page{margin:5mm} body{font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#1e3443;margin:0} .t{width:68mm;text-align:center;padding:2mm 0} .t img{width:20mm;height:20mm;border-radius:50%} .t h1{font-size:12pt;margin:1mm 0 0} .t .c{font-size:30pt;font-weight:800;letter-spacing:.02em;margin:3mm 0 1mm} .t .s{font-size:9.5pt;color:#444} .t .b{font-size:16pt;font-weight:800;border:2px solid #1e3443;border-radius:3mm;padding:1mm 3mm;display:inline-block;margin-top:2mm} .t hr{border:0;border-top:1px dashed #999;margin:3mm 0}`;
+  const ticketCSS = `@page{size:80mm 105mm;margin:3mm 4mm} body{font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#1e3443;margin:0} .t{width:68mm;text-align:center;padding:2mm 0} .t img{width:20mm;height:20mm;border-radius:50%} .t h1{font-size:12pt;margin:1mm 0 0} .t .c{font-size:30pt;font-weight:800;letter-spacing:.02em;margin:3mm 0 1mm} .t .s{font-size:9.5pt;color:#444} .t .b{font-size:16pt;font-weight:800;border:2px solid #1e3443;border-radius:3mm;padding:1mm 3mm;display:inline-block;margin-top:2mm} .t hr{border:0;border-top:1px dashed #999;margin:3mm 0}`;
   function imprimirTicket(e){
     if (!e) return;
     imprimirHTML(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Ticket ${esc(e.codigo)}</title><style>${ticketCSS}</style></head><body><div class="t">
@@ -587,7 +590,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   }
   function imprimirEtiqueta(e){
     if (!e) return;
-    imprimirHTML(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Etiqueta ${esc(e.codigo)}</title><style>${ticketCSS}</style></head><body><div class="t">
+    imprimirHTML(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Etiqueta ${esc(e.codigo)}</title><style>${ticketCSS} @page{size:80mm 60mm}</style></head><body><div class="t">
       <div class="c">${esc(e.codigo)}</div><div class="s" style="font-size:13pt;font-weight:700">${esc(e.nombre || e.ini)}</div><div class="s">${esc(e.med || "")}${e.tel ? " · ☎ " + esc(telFmt(e.tel)) : ""}</div>
       ${e.balda ? `<div class="b">${esc(e.balda)}</div>` : ""}<div class="s" style="margin-top:2mm">${esc(TIPO[e.tipo] || "")} · recibido ${esc(fmtDT(e.recibido || Date.now()))}</div></div></body></html>`);
   }
@@ -626,7 +629,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       return c.includes(q) || c.replace("-", "").includes(q) || i.includes(q.replace(/\./g, "")) || norm(e.nombre).replace(/\s/g, "").includes(q) || norm(e.med).replace(/\s/g, "").includes(q);
     });
   }
-  const tipoPill = t => `<span class="pill tp-${t}">${t === "F" ? "Farmatic" : t}</span>`;
+  const tipoPill = t => `<span class="pill tp-${t}">${t === "F" ? "Presencial" : t === "WR" ? "WhatsApp · receta" : "WhatsApp"}</span>`;
   const estPill = e => `<span class="pill es-${e.estado}">${ETQ[e.estado]}</span>`;
   function renderLista(){
     const act = lista.filter(e => e.estado !== "recogido");
