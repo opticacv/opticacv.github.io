@@ -288,7 +288,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   // ---------- constantes ----------
   const PASOS = ["nuevo", "pedido", "recibido", "avisado", "recogido"];
   const ETQ = { nuevo:"Apuntado", pedido:"Pedido", recibido:"Recibido", avisado:"Avisado", recogido:"Recogido" };
-  const SIG = { nuevo:"Marcar pedido", pedido:"Ha llegado: recibido", recibido:"Avisado al paciente", avisado:"Recogido" };
+  const SIG = { nuevo:"Marcar pedido", pedido:"Recibido y avisado", recibido:"Avisado al paciente", avisado:"Recogido" };
   const TIPO = { WR:"WhatsApp · con receta", WL:"WhatsApp", F:"Presencial (Farmatic)" };
   const REFRESCO = 15000;
   const BALDAS = ["1.1","1.2","1.3","1.4","2.1","2.2","2.3","2.4","3.1","3.2","3.3","Nevera"];
@@ -594,14 +594,16 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const bs = base.baldas?.length ? base.baldas : BALDAS;
     modal(`<h2>${esc(e.codigo)} · ¿Dónde lo guardas?</h2><p class="hint" style="margin-top:0">Elige la balda. Saldrá la etiqueta para la bolsa.</p>
       <div class="chips" id="bChips">${bs.map(b => `<button class="chip" type="button" data-b="${esc(b)}">${esc(b)}</button>`).join("")}</div>
-      <label class="check" style="margin-top:12px"><input type="checkbox" id="bEtq" checked> Imprimir etiqueta para la bolsa</label>
+      ${alElegir ? "" : `<label class="check" style="margin-top:12px"><input type="checkbox" id="bAvis" checked> <b>Ya le he avisado</b> (marca Recibido y Avisado a la vez)</label>`}
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="bEtq" checked> Imprimir etiqueta para la bolsa</label>
       <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn ghost" data-cerrar type="button">Cancelar</button></div>`);
     $("bChips").addEventListener("click", ev => {
       const b = ev.target.closest("[data-b]"); if (!b) return;
-      const etq = $("bEtq").checked; cerrarModal();
+      const etq = $("bEtq").checked, avis = !!$("bAvis")?.checked; cerrarModal();
       if (alElegir) { alElegir(b.dataset.b); if (etq) imprimirEtiqueta({ ...lista.find(x => x.uid === e.uid), balda: b.dataset.b }); return; }
       encolar({ op:"paso", uid: e.uid, paso:"recibido", balda: b.dataset.b }); flashUid = e.uid;
-      toast(`${e.codigo}: recibido en ${b.dataset.b}`);
+      if (avis) encolar({ op:"paso", uid: e.uid, paso:"avisado" });
+      toast(`${e.codigo}: recibido en ${b.dataset.b}${avis ? " y avisado" : ""}`);
       if (etq) imprimirEtiqueta(lista.find(x => x.uid === e.uid));
     });
   }
