@@ -204,7 +204,7 @@
       </div>
       <form id="fNuevo" class="nform" style="margin-top:12px" autocomplete="off">
         <input id="numIn" placeholder="Nº de encargo" inputmode="text" maxlength="14">
-        <input id="medIn" placeholder="Medicamento o producto" maxlength="120" class="wide">
+        <input id="medIn" placeholder="Medicamento o producto (puedes pasar el lector)" maxlength="120" class="wide">
         <input id="nomIn" placeholder="Nombre y apellidos del paciente" maxlength="60">
         <input id="telIn" placeholder="Teléfono (si lo da)" inputmode="tel" maxlength="20">
         <button class="btn" id="bCrear">Crear e imprimir ticket</button>
@@ -505,6 +505,40 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   function pedirEntrada(){ tecladoPin({ titulo:"Encargos", sub:"Teclea tu PIN para entrar.", onPin: entrar }); }
   $("pin-out").onclick = () => { const n = turno?.nombre; turno = null; ls.set("faltas-turno", null); $("pin-msg").textContent = n ? `${n} ha salido.` : ""; staffUI(); pedirEntrada(); };
 
+  // ---------- listado de medicamentos (el mismo de Faltas) ----------
+  let catalogo = ls.json("faltas-catalogo", []);   // [[cn, nombre, tipo, pvp]]
+  const catByCn = new Map();
+  const indexarCat = () => { catByCn.clear(); for (const [cn, nm] of catalogo) catByCn.set(String(cn), nm); };
+  indexarCat();
+  let cargandoCat = false;
+  async function cargarCatalogo(){
+    if (cargandoCat || catalogo.length || !conectado()) return; cargandoCat = true;
+    try { const r = await api("catalogo"); catalogo = r.items || []; try { localStorage.setItem("faltas-catalogo", JSON.stringify(catalogo)); } catch {} indexarCat(); }
+    catch {} finally { cargandoCat = false; }
+  }
+  function parseCn(txt){
+    const s = String(txt || "").replace(/\s/g, ""); let m;
+    if ((m = s.match(/^847000(\d{6})\d$/))) return m[1];
+    if (/^\d{14,20}$/.test(s) && (m = s.match(/847000(\d{6})/))) return m[1];
+    if ((m = s.match(/^(\d{6})[.\-]?\d?$/))) return m[1];
+    return null;
+  }
+  // si en «Medicamento» se ha leído un código, se cambia por el nombre
+  function codigoANombre(){
+    const v = $("medIn").value.trim(); if (!/^[\d.\-\s]{6,}$/.test(v)) return false;
+    const cn = parseCn(v); const nm = cn && catByCn.get(cn);
+    if (nm) { $("medIn").value = `${nm} · CN ${cn}`; toast(nm); return true; }
+    if (!catalogo.length) { toast("Cargando el listado de medicamentos… vuelve a pasar el código en unos segundos"); cargarCatalogo(); }
+    else toast("Código no encontrado en el listado: escribe el nombre");
+    $("medIn").select(); return null;
+  }
+  $("medIn").addEventListener("keydown", e => {
+    if (e.key !== "Enter") return;
+    const r = codigoANombre(); if (r === false) return;
+    e.preventDefault(); if (r) $("nomIn").focus();
+  });
+  $("medIn").addEventListener("change", () => codigoANombre());
+
   // ---------- nuevo encargo ----------
   $("tipoChips").addEventListener("click", e => {
     const b = e.target.closest("[data-tipo]"); if (!b) return;
@@ -516,6 +550,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   });
   $("fNuevo").addEventListener("submit", e => { e.preventDefault(); crear(); });
   async function crear(){
+    if (codigoANombre() === null) return;
     const num = $("numIn").value.trim(), med = $("medIn").value.trim(), nombre = $("nomIn").value.trim().replace(/\s+/g, " "), tel = $("telIn").value.trim();
     if (!num) { toast(tipoSel === "F" ? "Escribe el número que da Farmatic" : "Escribe el número del encargo"); $("numIn").focus(); return; }
     if (!med) { toast("Escribe el medicamento"); $("medIn").focus(); return; }
@@ -774,7 +809,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       ls.set("faltas-clave", cfg.clave); ls.set("faltas-mostrador", cfg.mostrador);
       mostrarVista("lista"); staffUI(); refrescar(); toast("Configuración recuperada: " + cfg.mostrador); if (!turno) pedirEntrada();
     }).catch(() => {});
-  } else { refrescar(); copiaCfg.guardar({ url: cfg.url, clave: cfg.clave, mostrador: cfg.mostrador }); if (!turno) pedirEntrada(); }
+  } else { refrescar(); copiaCfg.guardar({ url: cfg.url, clave: cfg.clave, mostrador: cfg.mostrador }); if (!turno) pedirEntrada(); setTimeout(cargarCatalogo, 3000); }
   setInterval(() => { if (conectado() && !document.hidden) refrescar(); else if (conectado()) renderLista(); }, REFRESCO);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && conectado()) refrescar(); });
 })();
