@@ -140,6 +140,8 @@
   .med{font-weight:600;margin-top:2px}
   .tel{white-space:nowrap;font-variant-numeric:tabular-nums}
   .warnBtn{background:var(--red);color:#fff}
+  .pillbtn{border:0;cursor:pointer;font:inherit}
+  .pillbtn:hover{filter:brightness(.95);outline:1px solid var(--line)}
   @media (max-width:640px){ .nform{grid-template-columns:1fr} }
 </style>
 </head>
@@ -428,11 +430,13 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   async function enviarCola(){
     if (enviando || !cola.length) return; enviando = true;
     try {
-      const lote = cola.slice(0, 40);
-      const r = await api("encLote", { ops: lote });
-      cola = cola.slice(lote.length); guardarCola();
-      Object.entries(r.codigos || {}).forEach(([u, c]) => { cola.forEach(o => { if (o.uid === u) o.codigo = c; }); });
-      if (r.rechazadas) banner("Algún paso no se pudo guardar: vuelve a poner tu PIN.");
+      while (cola.length) {   // envía también lo que se apunte mientras tanto
+        const lote = cola.slice(0, 40);
+        const r = await api("encLote", { ops: lote });
+        cola = cola.slice(lote.length); guardarCola();
+        Object.entries(r.codigos || {}).forEach(([u, c]) => { cola.forEach(o => { if (o.uid === u) o.codigo = c; }); });
+        if (r.rechazadas) banner("Algún paso no se pudo guardar: vuelve a poner tu PIN.");
+      }
     } finally { enviando = false; }
   }
   function encolar(op){
@@ -551,8 +555,11 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   }
 
   // ---------- pasos ----------
+  let ultimoClic = {};
   function siguiente(u){
     const e = lista.find(x => x.uid === u); if (!e) return;
+    // evita que un doble clic salte dos pasos
+    if (Date.now() - (ultimoClic[u] || 0) < 1500) return; ultimoClic[u] = Date.now();
     const i = PASOS.indexOf(e.estado); const paso = PASOS[i + 1]; if (!paso) return;
     conTurno(() => {
       if (paso === "recibido") return elegirBalda(e);
@@ -560,9 +567,30 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       encolar({ op:"paso", uid: e.uid, paso }); flashUid = e.uid; toast(`${e.codigo}: ${ETQ[paso]}`);
     });
   }
+  // poner el encargo en cualquier paso (adelante o atrás)
+  function elegirPaso(u){
+    const e = lista.find(x => x.uid === u); if (!e) return;
+    conTurno(() => {
+      const i = PASOS.indexOf(e.estado);
+      modal(`<h2>${esc(e.codigo)} · ¿En qué paso está?</h2><p class="hint" style="margin-top:0">Ahora: <b>${ETQ[e.estado]}</b>. Elige el paso correcto.</p>
+        <div class="chips" id="pChips">${PASOS.map((p, j) => `<button class="chip${j === i ? " on" : ""}" type="button" data-p="${p}">${j + 1} · ${ETQ[p]}</button>`).join("")}</div>
+        <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn ghost" data-cerrar type="button">Cancelar</button></div>`);
+      $("pChips").addEventListener("click", ev => {
+        const b = ev.target.closest("[data-p]"); if (!b) return;
+        const j = PASOS.indexOf(b.dataset.p); if (j === i) { cerrarModal(); return; }
+        if (j < i) { cerrarModal(); for (let k = i; k > j; k--) encolar({ op:"atras", uid: e.uid }); flashUid = e.uid; toast(`${e.codigo}: ${ETQ[PASOS[j]]}`); return; }
+        const avanzar = balda => {
+          for (let k = i + 1; k <= j; k++) { const op = { op:"paso", uid: e.uid, paso: PASOS[k] }; if (PASOS[k] === "recibido" && balda) op.balda = balda; encolar(op); }
+          flashUid = e.uid; toast(`${e.codigo}: ${ETQ[PASOS[j]]}`);
+        };
+        if (i < 2 && j >= 2) { elegirBalda(e, b2 => avanzar(b2)); return; }
+        cerrarModal(); avanzar(null);
+      });
+    });
+  }
   function modal(html){ $("modalRoot").innerHTML = `<div class="modal" id="mScrim"><div class="card">${html}</div></div>`; $("mScrim").addEventListener("click", ev => { if (ev.target.id === "mScrim" || ev.target.closest("[data-cerrar]")) cerrarModal(); }); }
   function cerrarModal(){ $("modalRoot").innerHTML = ""; }
-  function elegirBalda(e){
+  function elegirBalda(e, alElegir){
     const bs = base.baldas?.length ? base.baldas : BALDAS;
     modal(`<h2>${esc(e.codigo)} · ¿Dónde lo guardas?</h2><p class="hint" style="margin-top:0">Elige la balda. Saldrá la etiqueta para la bolsa.</p>
       <div class="chips" id="bChips">${bs.map(b => `<button class="chip" type="button" data-b="${esc(b)}">${esc(b)}</button>`).join("")}</div>
@@ -571,6 +599,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     $("bChips").addEventListener("click", ev => {
       const b = ev.target.closest("[data-b]"); if (!b) return;
       const etq = $("bEtq").checked; cerrarModal();
+      if (alElegir) { alElegir(b.dataset.b); if (etq) imprimirEtiqueta({ ...lista.find(x => x.uid === e.uid), balda: b.dataset.b }); return; }
       encolar({ op:"paso", uid: e.uid, paso:"recibido", balda: b.dataset.b }); flashUid = e.uid;
       toast(`${e.codigo}: recibido en ${b.dataset.b}`);
       if (etq) imprimirEtiqueta(lista.find(x => x.uid === e.uid));
@@ -592,12 +621,14 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       <div class="row" style="margin-top:14px">
         ${e.tipo !== "F" ? `<button class="btn ghost sm" id="mTicket" type="button">Reimprimir ticket</button>` : ""}
         ${e.balda ? `<button class="btn ghost sm" id="mEtq" type="button">Imprimir etiqueta</button>` : ""}
+        <button class="btn ghost sm" id="mPaso" type="button">Cambiar de paso</button>
         ${e.estado !== "nuevo" ? `<button class="btn ghost sm" id="mAtras" type="button">Deshacer último paso</button>` : ""}
         ${e.estado === "recibido" || e.estado === "avisado" ? `<button class="btn ghost sm" id="mBalda" type="button">Cambiar balda</button>` : ""}
         <span style="flex:1"></span><button class="btn" data-cerrar type="button">Cerrar</button>
       </div>`);
     $("mTicket") && ($("mTicket").onclick = () => imprimirTicket(e));
     $("mEtq") && ($("mEtq").onclick = () => imprimirEtiqueta(e));
+    $("mPaso").onclick = () => { cerrarModal(); elegirPaso(e.uid); };
     $("mAtras") && ($("mAtras").onclick = () => conTurno(() => { cerrarModal(); encolar({ op:"atras", uid: e.uid }); toast(`${e.codigo}: vuelve a «${ETQ[PASOS[PASOS.indexOf(e.estado) - 1]]}»`); }));
     $("mBalda") && ($("mBalda").onclick = () => conTurno(() => {
       const bs = base.baldas?.length ? base.baldas : BALDAS;
@@ -667,7 +698,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     });
   }
   const tipoPill = t => `<span class="pill tp-${t}">${t === "F" ? "Presencial" : t === "WR" ? "WhatsApp · receta" : "WhatsApp"}</span>`;
-  const estPill = e => `<span class="pill es-${e.estado}">${ETQ[e.estado]}</span>`;
+  const estPill = e => `<button type="button" class="pill es-${e.estado} pillbtn" data-paso="${esc(e.uid)}" title="Cambiar de paso">${ETQ[e.estado]} ▾</button>`;
   function renderLista(){
     const act = lista.filter(e => e.estado !== "recogido");
     const cnt = k => k === "activos" ? act.length : k === "tarde" ? act.filter(retrasado).length : act.filter(e => e.estado === k).length;
@@ -698,6 +729,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   $("buscar2").addEventListener("input", renderRecog);
   document.addEventListener("click", e => {
     const s = e.target.closest("[data-sig]"); if (s) return siguiente(s.dataset.sig);
+    const ps = e.target.closest("[data-paso]"); if (ps) return elegirPaso(ps.dataset.paso);
     const av = e.target.closest("[data-aviso]"); if (av) return conTurno(() => { const n = +av.dataset.n; encolar({ op:"aviso", uid: av.dataset.aviso, n }); toast(`${n === 2 ? "2º" : "3er"} aviso apuntado`); });
     const m = e.target.closest("[data-menu]"); if (m) return menu(m.dataset.menu);
   });
