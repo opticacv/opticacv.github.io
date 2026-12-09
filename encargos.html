@@ -388,13 +388,13 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     lista = [...m.values()];
   }
   const ultimo = e => { for (let i = PASOS.indexOf(e.estado); i >= 0; i--) { const p = PASOS[i]; const t = p === "nuevo" ? e.creado : e[p]; if (t) return { paso:p, t, por: p === "nuevo" ? e.creadoPor : e[p + "Por"] }; } return { paso:"nuevo", t:e.creado, por:e.creadoPor }; };
-  // avisos al paciente para recoger: 1º al llegar, 2º a los 7 días, 3º a los 15 días
+  // avisos al paciente para recoger: 1º al llegar, 2º a los 5 días, 3º a los 9 días
   const DIA = 86400e3;
   const tocaAviso = e => {
     if (e.estado !== "avisado" || !e.avisado) return 0;
     const t = Date.now() - e.avisado;
-    if (!e.aviso2 && t > 7 * DIA) return 2;
-    if (e.aviso2 && !e.aviso3 && t > 15 * DIA) return 3;
+    if (!e.aviso2 && t > 5 * DIA) return 2;
+    if (e.aviso2 && !e.aviso3 && t > 9 * DIA) return 3;
     return 0;
   };
   const avisoTxt = e => {
@@ -697,7 +697,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       td{border-bottom:1px solid #d3e3e0;padding:5px 6px} tr{break-inside:avoid} tr.late td{background:#f8e1e1} td.box{width:16px;border:1px solid #1e3443}
     </style></head><body><div class="h"><img src="${LOGO()}"><div><h1>Encargos en curso</h1><div class="m">Farmacia San Antonio · ${rows.length} encargos · ${esc(fmtDT(Date.now()))}</div></div></div>
     <table><thead><tr><th>Nº</th><th>Medicamento</th><th>Paciente</th><th>Tipo · fecha</th><th>Estado</th><th>Último paso</th><th>✓</th></tr></thead><tbody>${filas || `<tr><td colspan="7">No hay encargos en curso.</td></tr>`}</tbody></table>
-    <p class="m">En rojo = retrasado. Plazos: pedir 3 h · recibir 24 h · avisar 4 h desde que se recibe · recoger 48 h desde el aviso; 2º aviso a los 7 días y 3º a los 15.</p></body></html>`;
+    <p class="m">En rojo = retrasado. Plazos: pedir 3 h · recibir 24 h · avisar 4 h desde que se recibe · recoger 48 h desde el aviso; 2º aviso a los 5 días y 3º a los 9.</p></body></html>`;
   }
   $("bPrintList").onclick = () => imprimirHTML(informeHTML());
   $("bSaveList").onclick = () => {
