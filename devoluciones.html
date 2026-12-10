@@ -131,6 +131,9 @@
   .neg{color:var(--red)} .pos{color:var(--acc)}
   .est-apuntada{background:var(--line);color:var(--muted)} .est-enviada{background:var(--blue-2);color:var(--blue)} .est-abonada{background:var(--acc-2);color:var(--acc)}
   .es-avisado{background:var(--warn-2);color:var(--warn)}
+  .pl-rojo{background:var(--red);color:#fff} .pl-ambar{background:var(--warn-2);color:var(--warn)}
+  tr.fuera td{background:var(--red-2)} tr.urge td{background:var(--warn-2)}
+  .plazo{margin-top:4px;font-size:13px;font-weight:600} .plazo.rojo{color:var(--red)} .plazo.ambar{color:var(--warn)} .plazo.ok{color:var(--muted);font-weight:400}
   table.lineas input{width:100%;padding:6px 8px}
   table.lineas .nIn{width:92px;text-align:right}
   table.lineas .prodIn{min-width:240px}
@@ -226,7 +229,7 @@
         <div><label class="f" for="fFechaDev">Fecha de devolución</label><input id="fFechaDev" type="date"></div>
         <div><label class="f" for="fAlbDev">Albarán de devolución (Farmatic)</label><input id="fAlbDev" maxlength="30"></div>
         <div><label class="f" for="fMotivo">Motivo</label><select id="fMotivo"></select></div>
-        <div><label class="f" for="fFechaPed">Fecha de pedido de los artículos</label><input id="fFechaPed" type="date"></div>
+        <div><label class="f" for="fFechaPed">Fecha de pedido de los artículos</label><input id="fFechaPed" type="date"><div class="plazo" id="plazoTxt"></div></div>
         <div><label class="f" for="fAlbCompra">Albarán de compra</label><input id="fAlbCompra" maxlength="30"></div>
         <div><label class="f" for="fImporte">Importe total del albarán de compra (€)</label><input id="fImporte" inputmode="decimal" placeholder="0,00"></div>
         <div><label class="f" for="fEscalado">Escalado: descuento extra conseguido (%)</label><input id="fEscalado" inputmode="decimal" placeholder="0"></div>
@@ -337,6 +340,25 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
 (() => {
   const MOTIVOS = ["Caducado", "Próximo a caducar", "Rotura / defecto", "Error de pedido", "No pedido", "Exceso de stock", "Retirada sanitaria", "Otro"];
   const ESTADOS = { apuntada:"Apuntada", enviada:"Enviada / retirada", abonada:"Abonada" };
+  const PLAZO_DIARIO = 10;   // días para devolver al mayorista desde la fecha de pedido
+  const msDia = iso => Date.parse(String(iso).slice(0, 10) + "T00:00:00Z");
+  function plazo(d){
+    if (d.seccion !== "diario" || !d.fechaPedido || isNaN(msDia(d.fechaPedido))) return null;
+    const lim = new Date(msDia(d.fechaPedido) + PLAZO_DIARIO * 864e5).toISOString().slice(0, 10);
+    const hecha = d.estado !== "apuntada";
+    const ref = hecha && d.fechaEnvio ? d.fechaEnvio : hoyISO();
+    return { lim, hecha, dias: Math.round((msDia(lim) - msDia(ref)) / 864e5) };
+  }
+  const urgente = d => { const p = plazo(d); return !!p && !p.hecha && p.dias <= 3; };
+  function plazoHTML(d, largo){
+    const p = plazo(d); if (!p) return "";
+    if (p.hecha) return p.dias < 0 ? `<div class="plazo rojo">Enviada fuera de plazo (${-p.dias} día${p.dias === -1 ? "" : "s"} tarde)</div>` : (largo ? `<div class="plazo ok">Enviada dentro del plazo (hasta el ${fmtF(p.lim)})</div>` : "");
+    if (p.dias < 0) return `<div class="plazo rojo">⚠ Fuera de plazo: venció el ${fmtF(p.lim)} (hace ${-p.dias} día${p.dias === -1 ? "" : "s"})${largo ? ". Consulta con el proveedor antes de enviarla." : ""}</div>`;
+    if (p.dias === 0) return `<div class="plazo rojo">⚠ Último día para devolver: hoy</div>`;
+    if (p.dias <= 3) return `<div class="plazo ambar">Quedan ${p.dias} día${p.dias === 1 ? "" : "s"} para devolver (hasta el ${fmtF(p.lim)})</div>`;
+    return `<div class="plazo ok">Plazo para devolver: hasta el ${fmtF(p.lim)} (quedan ${p.dias} días)</div>`;
+  }
+  function pintarPlazo(){ if (!edit) return; const d = edit.dev; $("plazoTxt").innerHTML = d.seccion === "diario" ? (d.fechaPedido ? plazoHTML(d, true) : `<div class="plazo ok">Plazo de devolución: ${PLAZO_DIARIO} días desde el pedido</div>`) : ""; }
   const FORMAS = ["Nota de abono", "Factura rectificativa", "Descuento en la factura", "Transferencia", "Producto (canje)"];
   const SECCION = { diario:"pedido diario", repr:"representantes" };
   const REFRESCO = 30000;
@@ -559,19 +581,21 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   function filtrar(){
     const q = norm($("buscar").value);
     return lista.filter(d => d.seccion === seccion)
-      .filter(d => filtro === "todas" || d.estado === filtro)
+      .filter(d => filtro === "todas" || (filtro === "plazo" ? urgente(d) : d.estado === filtro))
       .filter(d => !q || norm([d.proveedor, d.albaranDev, d.albaranCompra, d.motivo, d.nota, ...(d.lineas || []).map(l => l.producto + " " + l.cn)].join(" ")).includes(q))
       .sort((a, b) => String(b.fechaDev).localeCompare(String(a.fechaDev)) || (b.creado || 0) - (a.creado || 0));
   }
   function renderLista(){
     $("listaTit").textContent = "Devoluciones · " + SECCION[seccion];
     const sec = lista.filter(d => d.seccion === seccion);
-    $("filtros").innerHTML = FILTROS.map(([k, l]) => `<button class="chip${filtro === k ? " on" : ""}" data-f="${k}" type="button">${l} · ${k === "todas" ? sec.length : sec.filter(d => d.estado === k).length}</button>`).join("");
+    if (filtro === "plazo" && seccion !== "diario") filtro = "todas";
+    $("filtros").innerHTML = (seccion === "diario" ? [...FILTROS, ["plazo","⚠ Plazo de 10 días"]] : FILTROS).map(([k, l]) => `<button class="chip${filtro === k ? " on" : ""}" data-f="${k}" type="button">${l} · ${k === "todas" ? sec.length : k === "plazo" ? sec.filter(urgente).length : sec.filter(d => d.estado === k).length}</button>`).join("");
     const rows = filtrar();
     $("tLista").innerHTML = rows.map(d => {
       const c = calc(d);
-      return `<tr>
-        <td><b>${esc(d.proveedor || "—")}</b>${d.resolucion === "canje" ? ` <span class="pill es-avisado">Canje</span>` : ""}<div class="mini">${esc(fmtF(d.fechaDev))}${d.albaranDev ? " · alb. " + esc(d.albaranDev) : ""}${d.motivo ? " · " + esc(d.motivo) : ""}${d.pendiente ? " · enviando…" : ""}</div></td>
+      const pz = plazo(d);
+      return `<tr class="${pz && !pz.hecha ? (pz.dias <= 0 ? "fuera" : pz.dias <= 3 ? "urge" : "") : ""}">
+        <td><b>${esc(d.proveedor || "—")}</b>${d.resolucion === "canje" ? ` <span class="pill es-avisado">Canje</span>` : ""}<div class="mini">${esc(fmtF(d.fechaDev))}${d.albaranDev ? " · alb. " + esc(d.albaranDev) : ""}${d.motivo ? " · " + esc(d.motivo) : ""}${d.pendiente ? " · enviando…" : ""}</div>${plazoHTML(d, false)}</td>
         <td class="mini">${(d.lineas || []).length} art. · ${c.unidades} ud.</td>
         <td class="num">${eur(c.valorCompra)}</td>
         <td class="num">${eur(c.abonoReal)}<div class="mini">${d.estado === "abonada" ? (+d.importeAbonado && Math.abs(c.abonoReal - c.valorAbono) > 0.004 ? `<span class="neg">previsto ${eur(c.valorAbono)}</span>` : "abonado") : "previsto"}</div></td>
@@ -617,7 +641,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     $("fImporte").value = dec(d.importeCompra); $("fEscalado").value = dec(d.escalado);
     $("fFechaEnvio").value = d.fechaEnvio || ""; $("fFechaAbono").value = d.fechaAbono || ""; $("fAbonado").value = dec(d.importeAbonado); $("fNota").value = d.nota || "";
     $("fFormaAbono").innerHTML = `<option value="">— Elige —</option>` + FORMAS.map(f => `<option${f === d.formaAbono ? " selected" : ""}>${f}</option>`).join("") + (d.formaAbono && !FORMAS.includes(d.formaAbono) ? `<option selected>${esc(d.formaAbono)}</option>` : ""); $("fDocAbono").value = d.docAbono || "";
-    pintarResol(); pintarEstado(); $("fBorrar").classList.toggle("hidden", edit.nuevo); $("fScan").value = "";
+    pintarResol(); pintarEstado(); pintarPlazo(); $("fBorrar").classList.toggle("hidden", edit.nuevo); $("fScan").value = "";
     pintarLineas();
   }
   function pintarResol(){
@@ -642,12 +666,12 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const b = e.target.closest("[data-e]"); if (!b) return; edit.dev.estado = b.dataset.e; edit.cambiado = true;
     if (b.dataset.e === "enviada" && !$("fFechaEnvio").value) $("fFechaEnvio").value = hoyISO();
     if (b.dataset.e === "abonada" && !$("fFechaAbono").value) $("fFechaAbono").value = hoyISO();
-    leerForm(); pintarEstado(); pintarTotales();
+    leerForm(); pintarEstado(); pintarTotales(); pintarPlazo();
     if (b.dataset.e === "abonada") $("boxAbono").scrollIntoView({ behavior:"smooth", block:"center" });
   });
   $("fProv").addEventListener("change", () => { const o = $("fProv").value === "__otro"; $("fProvOtro").classList.toggle("hidden", !o); if (o) $("fProvOtro").focus(); });
   ["fProv","fProvOtro","fFechaDev","fAlbDev","fMotivo","fFechaPed","fAlbCompra","fImporte","fEscalado","fFechaEnvio","fFechaAbono","fAbonado","fNota","fFormaAbono","fDocAbono"].forEach(id =>
-    $(id).addEventListener("input", () => { if (!edit) return; edit.cambiado = true; leerForm(); if (["fImporte","fEscalado","fAbonado"].includes(id)) pintarTotales(); }));
+    $(id).addEventListener("input", () => { if (!edit) return; edit.cambiado = true; leerForm(); if (["fImporte","fEscalado","fAbonado"].includes(id)) pintarTotales(); if (["fFechaPed","fFechaEnvio"].includes(id)) pintarPlazo(); }));
   function leerForm(){
     const d = edit.dev;
     d.proveedor = $("fProv").value === "__otro" ? $("fProvOtro").value.trim() : $("fProv").value;
