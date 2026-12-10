@@ -134,7 +134,7 @@
   .pl-rojo{background:var(--red);color:#fff} .pl-ambar{background:var(--warn-2);color:var(--warn)}
   .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:#fff;white-space:nowrap}
   .seg button{border:0;background:transparent;padding:5px 9px;font:inherit;font-size:12px;cursor:pointer;color:var(--muted)}
-  .seg button+button{border-left:1px solid var(--line)} .seg button.on{font-weight:700} .seg button:not(.on):hover{background:var(--acc-2);color:var(--ink)}
+  .seg button+button{border-left:1px solid var(--line)} .seg button.on{font-weight:700;background:var(--acc);color:#fff} .seg button:not(.on):hover{background:var(--acc-2);color:var(--ink)}
   tr.fuera td{background:var(--red-2)} tr.urge td{background:var(--warn-2)}
   .plazo{margin-top:4px;font-size:13px;font-weight:600} .plazo.rojo{color:var(--red)} .plazo.ambar{color:var(--warn)} .plazo.ok{color:var(--muted);font-weight:400}
   table.lineas input{width:100%;padding:6px 8px}
@@ -229,7 +229,7 @@
       </div>
       <div class="grid3" style="margin-top:12px">
         <div><label class="f" for="fProv">Proveedor / laboratorio</label><select id="fProv"></select><input id="fProvOtro" class="hidden" placeholder="Escribe el proveedor" maxlength="40" style="margin-top:6px"></div>
-        <div><label class="f" for="fFechaDev">Fecha de devolución</label><input id="fFechaDev" type="date"></div>
+        <div class="hidden"><label class="f" for="fFechaDev">Fecha de devolución</label><input id="fFechaDev" type="date"></div>
         <div><label class="f" for="fAlbDev">Albarán de devolución (Farmatic)</label><input id="fAlbDev" maxlength="30"></div>
         <div><label class="f" for="fMotivo">Motivo</label><select id="fMotivo"></select></div>
         <div><label class="f" for="fError">¿Quién se equivocó? (si fue un error)</label><select id="fError"></select></div>
@@ -259,7 +259,7 @@
       <div class="grid3">
         <div><label class="f">¿Cómo se resuelve?</label>
           <div class="chips" id="fResol"><button class="chip on" type="button" data-r="devolucion">Devolución (envío / retirada)</button><button class="chip" type="button" data-r="canje">Canje del representante</button></div></div>
-        <div><label class="f" for="fFechaEnvio" id="lFechaEnvio">Fecha de envío o retirada</label><input id="fFechaEnvio" type="date"></div>
+        <div id="wFechaEnvio"><label class="f" for="fFechaEnvio" id="lFechaEnvio">Fecha de devolución (envío o retirada)</label><input id="fFechaEnvio" type="date"></div>
         <div><label class="f">Estado</label>
           <div class="chips" id="fEstado"><button class="chip on" type="button" data-e="apuntada">Apuntada</button><button class="chip" type="button" data-e="enviada">Enviada / retirada</button><button class="chip" type="button" data-e="abonada">Abonada</button></div></div>
         <div><label class="f" for="fNota">Nota</label><input id="fNota" maxlength="300"></div>
@@ -671,7 +671,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     if (est === "abonada") { abrir(id); let n = 0; const ir = () => { const c = document.querySelector('#fEstado [data-e="abonada"]'); if (edit && edit.dev.id === id && c) c.click(); else if (!edit && ++n < 100) setTimeout(ir, 300); }; setTimeout(ir, 80); return; }
     conTurno(() => {
       const dev = { ...d }; delete dev.lineas; delete dev.pendiente;
-      dev.estado = est; if (est === "enviada" && !dev.fechaEnvio) dev.fechaEnvio = hoyISO();
+      dev.estado = est; if (est === "enviada" && !dev.fechaEnvio) dev.fechaEnvio = hoyISO(); if (est === "enviada") dev.fechaDev = dev.fechaEnvio;
       dev.modificadoPor = turno.nombre;
       encolar({ dev, lineas: (d.lineas || []).map(({ cn, producto, unidades, precioCompra, precioAbono }) => ({ cn, producto, unidades, precioCompra, precioAbono })) });
       toast(`${d.proveedor}: ${ESTADOS[est]}${est === "enviada" ? " hoy" : ""}`);
@@ -723,6 +723,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   }
   function pintarEstado(){
     document.querySelectorAll("#fEstado .chip").forEach(c => c.classList.toggle("on", c.dataset.e === edit.dev.estado));
+    $("wFechaEnvio").classList.toggle("hidden", edit.dev.estado === "apuntada");
     const sp = !!edit.dev.sinPrevision, ab = edit.dev.estado === "abonada", otro = !!(+edit.dev.importeAbonado) || edit.abOtro || sp;
     $("boxAbono").classList.toggle("hidden", !ab);
     const cj = ab && (edit.dev.formaAbono === "Producto (canje)" || edit.dev.resolucion === "canje");
@@ -869,7 +870,8 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   $("fGuardar").onclick = () => {
     leerForm(); const d = edit.dev;
     if (!d.proveedor) { toast("Elige el proveedor"); $("fProv").focus(); return; }
-    if (!d.fechaDev) { toast("Pon la fecha de devolución"); $("fFechaDev").focus(); return; }
+    if (d.estado !== "apuntada" && !d.fechaEnvio) { toast("Pon la fecha de devolución (envío o retirada)"); $("fFechaEnvio").focus(); return; }
+    d.fechaDev = d.estado !== "apuntada" && d.fechaEnvio ? d.fechaEnvio : (d.fechaDev || hoyISO());
     if (!edit.lineas.length) { toast("Añade al menos un artículo"); $("fScan").focus(); return; }
     const sinPrecio = edit.lineas.find(l => !(+l.unidades > 0) || !(+l.precioCompra > 0));
     if (sinPrecio) { toast(`Falta unidades o precio de compra en «${sinPrecio.producto}»`); return; }
