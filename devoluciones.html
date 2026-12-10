@@ -232,6 +232,7 @@
         <div><label class="f" for="fFechaDev">Fecha de devolución</label><input id="fFechaDev" type="date"></div>
         <div><label class="f" for="fAlbDev">Albarán de devolución (Farmatic)</label><input id="fAlbDev" maxlength="30"></div>
         <div><label class="f" for="fMotivo">Motivo</label><select id="fMotivo"></select></div>
+        <div><label class="f" for="fError">¿Quién se equivocó? (si fue un error)</label><select id="fError"></select></div>
         <div><label class="f" for="fFechaPed">Fecha de pedido de los artículos</label><input id="fFechaPed" type="date"><div class="plazo" id="plazoTxt"></div></div>
         <div><label class="f" for="fAlbCompra">Albarán de compra</label><input id="fAlbCompra" maxlength="30"></div>
         <div><label class="f" for="fImporte">Importe total del albarán de compra (€)</label><input id="fImporte" inputmode="decimal" placeholder="0,00"></div>
@@ -318,6 +319,12 @@
         <thead><tr><th>Motivo</th><th class="num">Devol.</th><th class="num">Valor devuelto</th><th class="num">Abonado</th><th class="num">Pérdida</th></tr></thead>
         <tbody id="tMot"></tbody>
       </table></div>
+      <h2 style="margin-top:18px">Errores por persona</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Quién se equivocó</th><th class="num">Devol.</th><th class="num">Valor devuelto</th><th class="num">Pérdida</th><th>Motivos</th></tr></thead>
+        <tbody id="tErr"></tbody>
+      </table></div>
+      <p class="hint">Sale de «¿Quién se equivocó?» en cada devolución. Sirve para ver dónde hay que reforzar, no para culpar a nadie.</p>
       <h2 style="margin-top:18px">Gráfico de pérdidas</h2>
       <div class="row" style="gap:10px;margin-bottom:10px;align-items:center">
         <select id="grPor" style="max-width:220px"><option value="motivo">Por motivo</option><option value="prov">Por proveedor</option></select>
@@ -700,6 +707,9 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     $("fQuien").textContent = edit.nuevo ? "" : `Apuntada por ${d.creadoPor || "—"}${d.modificadoPor ? " · último cambio: " + d.modificadoPor : ""}`;
     llenarProv(d.proveedor);
     $("fMotivo").innerHTML = `<option value="">— Elige —</option>` + MOTIVOS.map(m => `<option${m === d.motivo ? " selected" : ""}>${m}</option>`).join("");
+    { const eq = (base && Array.isArray(base.equipo)) ? base.equipo : [], fijos = ["Proveedor / laboratorio", "No se sabe"], ops = [...eq];
+      if (d.errorDe && !eq.includes(d.errorDe) && !fijos.includes(d.errorDe)) ops.push(d.errorDe);
+      $("fError").innerHTML = `<option value="">— Nadie / no fue un error —</option>` + [...ops, ...fijos].map(n => `<option${n === d.errorDe ? " selected" : ""}>${esc(n)}</option>`).join(""); }
     $("fFechaDev").value = d.fechaDev || ""; $("fAlbDev").value = d.albaranDev || ""; $("fFechaPed").value = d.fechaPedido || ""; $("fAlbCompra").value = d.albaranCompra || "";
     $("fImporte").value = dec(d.importeCompra); $("fEscalado").value = dec(d.escalado);
     $("fFechaEnvio").value = d.fechaEnvio || ""; $("fFechaAbono").value = d.fechaAbono || ""; $("fAbonado").value = dec(d.importeAbonado); $("fNota").value = d.nota || "";
@@ -782,12 +792,12 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     if (b.dataset.e === "abonada") $("boxAbono").scrollIntoView({ behavior:"smooth", block:"center" });
   });
   $("fProv").addEventListener("change", () => { const o = $("fProv").value === "__otro"; $("fProvOtro").classList.toggle("hidden", !o); if (o) $("fProvOtro").focus(); });
-  ["fProv","fProvOtro","fFechaDev","fAlbDev","fMotivo","fFechaPed","fAlbCompra","fImporte","fEscalado","fFechaEnvio","fFechaAbono","fAbonado","fNota","fFormaAbono","fDocAbono"].forEach(id =>
+  ["fProv","fProvOtro","fFechaDev","fAlbDev","fMotivo","fError","fFechaPed","fAlbCompra","fImporte","fEscalado","fFechaEnvio","fFechaAbono","fAbonado","fNota","fFormaAbono","fDocAbono"].forEach(id =>
     $(id).addEventListener("input", () => { if (!edit) return; edit.cambiado = true; leerForm(); if (["fImporte","fEscalado","fAbonado"].includes(id)) pintarTotales(); if (["fFechaPed","fFechaEnvio"].includes(id)) pintarPlazo(); if (id === "fFormaAbono") { pintarEstado(); pintarTotales(); } if (id === "fAbonado" && edit.dev.canje) pintarCanjeTot(); }));
   function leerForm(){
     const d = edit.dev;
     d.proveedor = $("fProv").value === "__otro" ? $("fProvOtro").value.trim() : $("fProv").value;
-    d.fechaDev = $("fFechaDev").value; d.albaranDev = $("fAlbDev").value.trim(); d.motivo = $("fMotivo").value;
+    d.fechaDev = $("fFechaDev").value; d.albaranDev = $("fAlbDev").value.trim(); d.motivo = $("fMotivo").value; d.errorDe = $("fError").value;
     d.fechaPedido = $("fFechaPed").value; d.albaranCompra = $("fAlbCompra").value.trim();
     d.importeCompra = numIn($("fImporte").value); d.escalado = numIn($("fEscalado").value);
     d.fechaEnvio = $("fFechaEnvio").value; d.fechaAbono = $("fFechaAbono").value; d.importeAbonado = numIn($("fAbonado").value); d.nota = $("fNota").value.trim();
@@ -977,6 +987,9 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const np = enPeriodo().filter(d => calc(d).pendiente).length;
     if (np) $("tRes").innerHTML += `<tr><td colspan="7" class="mini">${np} devolución${np === 1 ? "" : "es"} todavía sin saber lo que nos pagarán: no cuentan hasta que se abonen.</td></tr>`;
     $("tMot").innerHTML = filasMot(pm);
+    { const g = new Map(); enPeriodo().filter(d => d.errorDe).forEach(d => { const c = calc(d), r = g.get(d.errorDe) || { q: d.errorDe, n: 0, valor: 0, perdida: 0, mot: {} }; r.n++; r.valor += c.valorCompra; if (!c.pendiente) r.perdida += c.perdida; const m = motivoDe(d); r.mot[m] = (r.mot[m] || 0) + 1; g.set(d.errorDe, r); });
+      const rs = [...g.values()].sort((a, b) => b.n - a.n || b.perdida - a.perdida);
+      $("tErr").innerHTML = rs.length ? rs.map(r => `<tr><td>${esc(r.q)}</td><td class="num n">${r.n}</td><td class="num n">${eur(r.valor)}</td><td class="num n neg">${eur(r.perdida)}</td><td class="mini">${Object.entries(r.mot).map(([m, n]) => esc(m) + (n > 1 ? " ×" + n : "")).join(", ")}</td></tr>`).join("") : `<tr><td colspan="5" class="empty">No hay errores apuntados en este periodo.</td></tr>`; }
     $("grafico").innerHTML = graficoHTML();
   }
   $("selMot").addEventListener("change", () => { motRes = $("selMot").value; renderResumen(); });
