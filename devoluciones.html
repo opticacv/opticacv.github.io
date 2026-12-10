@@ -233,7 +233,7 @@
         <div><label class="f" for="fAlbDev">Albarán de devolución (Farmatic)</label><input id="fAlbDev" maxlength="30"></div>
         <div><label class="f" for="fMotivo">Motivo</label><select id="fMotivo"></select></div>
         <div><label class="f" for="fError">¿Quién se equivocó? (si fue un error)</label><select id="fError"></select></div>
-        <div><label class="f" for="fFechaPed">Fecha de pedido de los artículos</label><input id="fFechaPed" type="date"><div class="plazo" id="plazoTxt"></div></div>
+        <div><label class="f" for="fFechaPed">Fecha del albarán de compra</label><input id="fFechaPed" type="date"><div class="plazo" id="plazoTxt"></div></div>
         <div><label class="f" for="fAlbCompra">Albarán de compra</label><input id="fAlbCompra" maxlength="30"></div>
         <div><label class="f" for="fImporte">Importe total del albarán de compra (€)</label><input id="fImporte" inputmode="decimal" placeholder="0,00"></div>
         <div><label class="f" for="fEscalado">Escalado: descuento extra conseguido (%)</label><input id="fEscalado" inputmode="decimal" placeholder="0"></div>
@@ -396,7 +396,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     if (p.dias <= 3) return `<div class="plazo ambar">Quedan ${p.dias} día${p.dias === 1 ? "" : "s"} para devolver (hasta el ${fmtF(p.lim)})</div>`;
     return `<div class="plazo ok">Plazo para devolver: hasta el ${fmtF(p.lim)} (quedan ${p.dias} días)</div>`;
   }
-  function pintarPlazo(){ if (!edit) return; const d = edit.dev; $("plazoTxt").innerHTML = d.seccion === "diario" ? (d.fechaPedido ? plazoHTML(d, true) : `<div class="plazo ok">Plazo de devolución: ${PLAZO_DIARIO} días desde el pedido</div>`) : ""; }
+  function pintarPlazo(){ if (!edit) return; const d = edit.dev; $("plazoTxt").innerHTML = d.seccion === "diario" ? (d.fechaPedido ? plazoHTML(d, true) : `<div class="plazo ok">Plazo de devolución: ${PLAZO_DIARIO} días desde la fecha del albarán</div>`) : ""; }
   const FORMAS = ["Nota de abono", "Factura rectificativa", "Descuento en la factura", "Transferencia", "Producto (canje)"];
   const SECCION = { diario:"pedido diario", repr:"representantes" };
   const REFRESCO = 30000;
@@ -919,7 +919,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   function fichaHTML(d, lineas){
     const c = calc({ ...d, lineas });
     const filas = lineas.map(l => `<tr><td>${esc(l.producto)}${l.cn ? `<div class="m">CN ${esc(l.cn)}</div>` : ""}</td><td class="n">${dec(l.unidades)}</td><td class="n">${eur(l.precioCompra)}</td><td class="n">${eur(l.precioAbono)}</td><td class="n neg">${eur((l.precioCompra - l.precioAbono) * l.unidades)}</td></tr>`).join("");
-    const datos = [["Proveedor", d.proveedor], ["Fecha devolución", fmtF(d.fechaDev)], ["Albarán devolución", d.albaranDev], ["Motivo", d.motivo], ["Fecha pedido", fmtF(d.fechaPedido)], ["Albarán compra", d.albaranCompra],
+    const datos = [["Proveedor", d.proveedor], ["Fecha devolución", fmtF(d.fechaDev)], ["Albarán devolución", d.albaranDev], ["Motivo", d.motivo], ["Fecha albarán compra", fmtF(d.fechaPedido)], ["Albarán compra", d.albaranCompra],
       ["Importe albarán compra", d.importeCompra ? eur(d.importeCompra) : ""], ["Escalado", d.escalado ? pct(d.escalado) : ""], [d.resolucion === "canje" ? "Canje" : "Envío / retirada", fmtF(d.fechaEnvio)],
       ["Estado", ESTADOS[d.estado]], ["Abono", d.fechaAbono ? fmtF(d.fechaAbono) + (d.importeAbonado ? " · " + eur(d.importeAbonado) : "") : ""], ["Nota", d.nota]];
     return pagina(`Devolución · ${d.proveedor}`, `Farmacia San Antonio · ${SECCION[d.seccion]} · ${esc(fmtF(d.fechaDev))}`,
