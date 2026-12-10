@@ -318,6 +318,12 @@
         <thead><tr><th>Motivo</th><th class="num">Devol.</th><th class="num">Valor devuelto</th><th class="num">Abonado</th><th class="num">Pérdida</th></tr></thead>
         <tbody id="tMot"></tbody>
       </table></div>
+      <h2 style="margin-top:18px">Gráfico de pérdidas</h2>
+      <div class="row" style="gap:10px;margin-bottom:10px;align-items:center">
+        <select id="grPor" style="max-width:220px"><option value="motivo">Por motivo</option><option value="prov">Por proveedor</option></select>
+        <div class="chips" id="grVer"><button class="chip on" type="button" data-g="eur">Ver en €</button><button class="chip" type="button" data-g="pct">Ver en %</button></div>
+      </div>
+      <div id="grafico"></div>
     </div>
   </section>
 
@@ -971,14 +977,37 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const np = enPeriodo().filter(d => calc(d).pendiente).length;
     if (np) $("tRes").innerHTML += `<tr><td colspan="7" class="mini">${np} devolución${np === 1 ? "" : "es"} todavía sin saber lo que nos pagarán: no cuentan hasta que se abonen.</td></tr>`;
     $("tMot").innerHTML = filasMot(pm);
+    $("grafico").innerHTML = graficoHTML();
   }
   $("selMot").addEventListener("change", () => { motRes = $("selMot").value; renderResumen(); });
   $("selPer").addEventListener("change", () => { periodo = $("selPer").value; if (periodo === "fechas" && !$("perDesde").value) { const d = new Date(); d.setMonth(d.getMonth() - 1); $("perDesde").value = d.toISOString().slice(0, 10); $("perHasta").value = hoyISO(); } renderResumen(); });
   $("selSec").addEventListener("change", () => { secRes = $("selSec").value; renderResumen(); });
   ["perDesde","perHasta"].forEach(id => $(id).addEventListener("change", renderResumen));
+  let grPor = "motivo", grVer = "eur";
+  const COLORES = ["#2a7a72", "#e0a43a", "#b3261e", "#5b8fd6", "#8ad1c9", "#8a5cc2", "#d97a9b", "#7a8c94"];
+  function graficoHTML(){
+    let datos = (grPor === "motivo" ? porMotivo().map(r => [r.mot, r.perdida]) : resumen().map(r => [r.prov, r.perdida])).filter(x => x[1] > 0.004).sort((a, b) => b[1] - a[1]);
+    if (datos.length > 7) { const resto = datos.slice(6).reduce((a, x) => a + x[1], 0); datos = [...datos.slice(0, 6), ["Otros", resto]]; }
+    const tot = datos.reduce((a, x) => a + x[1], 0);
+    if (!tot) return `<p class="empty">No hay pérdidas en este periodo.</p>`;
+    const R = 100, C = 110; let ang = -Math.PI / 2, trozos = "", textos = "";
+    datos.forEach(([n, v], i) => {
+      const f = v / tot, a2 = ang + f * 2 * Math.PI, col = COLORES[i % COLORES.length];
+      if (f > 0.9999) trozos += `<circle cx="${C}" cy="${C}" r="${R}" fill="${col}"/>`;
+      else trozos += `<path d="M${C},${C} L${(C + R * Math.cos(ang)).toFixed(2)},${(C + R * Math.sin(ang)).toFixed(2)} A${R},${R} 0 ${f > 0.5 ? 1 : 0} 1 ${(C + R * Math.cos(a2)).toFixed(2)},${(C + R * Math.sin(a2)).toFixed(2)} Z" fill="${col}" stroke="#fff" stroke-width="2"/>`;
+      if (f >= 0.1) { const m = (ang + a2) / 2, x = C + R * 0.62 * Math.cos(m), y = C + R * 0.62 * Math.sin(m); textos += `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="11" font-weight="700" fill="#fff">${grVer === "pct" ? pct(f * 100) : eur(v)}</text>`; }
+      ang = a2;
+    });
+    const leyenda = datos.map(([n, v], i) => `<tr><td><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${COLORES[i % COLORES.length]};margin-right:6px;vertical-align:-1px"></span>${esc(n)}</td><td class="num n"${grVer === "eur" ? ' style="font-weight:700"' : ""}>${eur(v)}</td><td class="num n"${grVer === "pct" ? ' style="font-weight:700"' : ""}>${pct(v / tot * 100)}</td></tr>`).join("");
+    return `<div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap"><svg viewBox="0 0 220 220" width="220" height="220" role="img" aria-label="Gráfico circular de pérdidas">${trozos}${textos}</svg>
+      <table style="width:auto;min-width:280px"><thead><tr><th>${grPor === "motivo" ? "Motivo" : "Proveedor"}</th><th class="num n">Pérdida</th><th class="num n">% del total</th></tr></thead><tbody>${leyenda}<tr class="tot"><td><b>Total</b></td><td class="num n"><b>${eur(tot)}</b></td><td class="num n">100 %</td></tr></tbody></table></div>`;
+  }
+  $("grPor").addEventListener("change", () => { grPor = $("grPor").value; $("grafico").innerHTML = graficoHTML(); });
+  $("grVer").addEventListener("click", e => { const b = e.target.closest("[data-g]"); if (!b) return; grVer = b.dataset.g; document.querySelectorAll("#grVer .chip").forEach(c => c.classList.toggle("on", c === b)); $("grafico").innerHTML = graficoHTML(); });
   const resHTML = () => pagina("Pérdidas por proveedor", `Farmacia San Antonio · ${nombrePeriodo()} · ${secRes === "todas" ? "todo" : SECCION[secRes]}${motRes === "todos" ? "" : " · motivo: " + motRes}`,
     `<table><thead><tr><th>Proveedor</th><th class="n">Devol.</th><th class="n">Valor devuelto</th><th class="n">Abonado</th><th class="n">Pérdida</th><th class="n">Ganado escalados</th><th class="n">Balance</th></tr></thead><tbody>${filasRes(resumen())}</tbody></table>
-    <h2 style="font-size:14pt;margin-top:8mm">Por motivo</h2><table><thead><tr><th>Motivo</th><th class="n">Devol.</th><th class="n">Valor devuelto</th><th class="n">Abonado</th><th class="n">Pérdida</th></tr></thead><tbody>${filasMot(porMotivo())}</tbody></table>`);
+    <h2 style="font-size:14pt;margin-top:8mm">Por motivo</h2><table><thead><tr><th>Motivo</th><th class="n">Devol.</th><th class="n">Valor devuelto</th><th class="n">Abonado</th><th class="n">Pérdida</th></tr></thead><tbody>${filasMot(porMotivo())}</tbody></table>
+    <h2 style="font-size:14pt;margin-top:8mm">Gráfico de pérdidas ${grPor === "motivo" ? "por motivo" : "por proveedor"}</h2>${graficoHTML()}`);
   $("bPrintRes").onclick = () => imprimirHTML(resHTML());
   $("bSaveRes").onclick = () => guardarArchivo(resHTML(), `Perdidas devoluciones ${hoyNombre()}.html`);
 
