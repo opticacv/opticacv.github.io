@@ -132,6 +132,9 @@
   .est-apuntada{background:var(--line);color:var(--muted)} .est-enviada{background:var(--blue-2);color:var(--blue)} .est-abonada{background:var(--acc-2);color:var(--acc)}
   .es-avisado{background:var(--warn-2);color:var(--warn)}
   .pl-rojo{background:var(--red);color:#fff} .pl-ambar{background:var(--warn-2);color:var(--warn)}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:#fff;white-space:nowrap}
+  .seg button{border:0;background:transparent;padding:5px 9px;font:inherit;font-size:12px;cursor:pointer;color:var(--muted)}
+  .seg button+button{border-left:1px solid var(--line)} .seg button.on{font-weight:700} .seg button:not(.on):hover{background:var(--acc-2);color:var(--ink)}
   tr.fuera td{background:var(--red-2)} tr.urge td{background:var(--warn-2)}
   .plazo{margin-top:4px;font-size:13px;font-weight:600} .plazo.rojo{color:var(--red)} .plazo.ambar{color:var(--warn)} .plazo.ok{color:var(--muted);font-weight:400}
   table.lineas input{width:100%;padding:6px 8px}
@@ -239,7 +242,7 @@
     <div class="card">
       <h2>Artículos que se devuelven</h2>
       <div class="row" style="margin-bottom:8px">
-        <input id="fScan" placeholder="Pasa el lector por el código o escribe el producto y pulsa Intro" style="flex:1 1 320px">
+        <input id="fScan" list="dlProd" autocomplete="off" placeholder="Pasa el lector, o escribe parte del nombre (p. ej. gelo) y elige de la lista" style="flex:1 1 320px">
         <button class="btn ghost" id="bAddLinea" type="button">Añadir</button>
       </div>
       <div class="tablewrap"><table class="lineas">
@@ -268,7 +271,7 @@
         </div>
         <div id="canjeBox" class="hidden">
           <label class="f">Productos que nos dan en el canje</label>
-          <div class="row" style="margin-bottom:6px"><input id="cjScan" placeholder="Pasa el lector por el código o escribe el producto y pulsa Intro" style="flex:1 1 300px;background:#fff"><button class="btn ghost sm" id="cjAdd" type="button">Añadir</button></div>
+          <div class="row" style="margin-bottom:6px"><input id="cjScan" list="dlProd" autocomplete="off" placeholder="Pasa el lector, o escribe parte del nombre y elige de la lista" style="flex:1 1 300px;background:#fff"><button class="btn ghost sm" id="cjAdd" type="button">Añadir</button></div>
           <div class="tablewrap"><table class="lineas">
             <thead><tr><th>Producto</th><th class="num">Unidades</th><th class="num">Precio (ud.)</th><th class="num">Valor</th><th></th></tr></thead>
             <tbody id="tCanje"></tbody>
@@ -350,6 +353,7 @@
 </div>
 <div class="toast" id="toast"></div>
 <div id="modalRoot"></div>
+<datalist id="dlProd"></datalist>
 <script>
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSghYb0c9E9xl4L1aXl-mmPmfdg8THmo84hXB7V4JG-WqOTgw/exec";
 
@@ -562,7 +566,24 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   // ---------- listado de medicamentos (el de Faltas y Encargos) ----------
   let catalogo = ls.json("faltas-catalogo", []);   // [[cn, nombre, tipo, pvp]]
   const catByCn = new Map();
-  const indexarCat = () => { catByCn.clear(); for (const it of catalogo) catByCn.set(String(it[0]), it); };
+  const catByName = new Map();
+  const indexarCat = () => { catByCn.clear(); catByName.clear(); for (const it of catalogo) { catByCn.set(String(it[0]), it); const k = norm(it[1]); if (!catByName.has(k)) catByName.set(k, it); } };
+  function buscarNombre(v){
+    const q = norm(v); if (catByName.has(q)) return catByName.get(q);
+    if (q.length < 3 || !catalogo.length) return null;
+    const pal = q.split(" "), m = [];
+    for (const it of catalogo) { if (pal.every(p => norm(it[1]).includes(p))) { m.push(it); if (m.length > 1) return "varios"; } }
+    return m[0] || null;
+  }
+  function sugerir(inp, e, alElegir){
+    const v = inp.value.trim(), q = norm(v);
+    if (/^[\d.\-\s]*$/.test(v) || q.length < 3) { $("dlProd").innerHTML = ""; return; }
+    if (!catalogo.length) { cargarCatalogo(); return; }
+    if ((!e.inputType || e.inputType === "insertReplacementText") && catByName.has(q)) { $("dlProd").innerHTML = ""; alElegir(); return; }
+    const pal = q.split(" "), ini = [], resto = [];
+    for (const it of catalogo) { const n = norm(it[1]); if (pal.every(p => n.includes(p))) { (n.startsWith(pal[0]) ? ini : resto).push(it); if (ini.length >= 30) break; } }
+    $("dlProd").innerHTML = [...ini, ...resto].slice(0, 30).map(it => `<option value="${esc(it[1])}">CN ${esc(it[0])}${+it[3] ? " · PVP " + eur(+it[3]) : ""}</option>`).join("");
+  }
   indexarCat();
   let cargandoCat = false;
   async function cargarCatalogo(){
@@ -618,13 +639,26 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
         <td class="num">${eur(c.valorCompra)}</td>
         <td class="num">${eur(c.abonoReal)}<div class="mini">${d.estado === "abonada" ? (+d.importeAbonado && Math.abs(c.abonoReal - c.valorAbono) > 0.004 ? `<span class="neg">previsto ${eur(c.valorAbono)}</span>` : "abonado") : "previsto"}</div></td>
         <td class="num">${perdHTML(c.perdida)}<div class="mini">${c.perdida < -0.004 ? "ganancia " + pct(-c.pctPerdida) : pct(c.pctPerdida)}</div></td>
-        <td><span class="pill est-${d.estado}">${ESTADOS[d.estado] || d.estado}</span>${d.estado === "abonada" ? `<div class="mini">${d.fechaAbono ? esc(fmtF(d.fechaAbono)) : "sin fecha"}${d.formaAbono ? " · " + esc(d.formaAbono) : ""}${d.docAbono ? " · alb. abono " + esc(d.docAbono) : ""}${(d.canje || []).length ? ` · canje: ${d.canje.length} producto${d.canje.length === 1 ? "" : "s"} (${eur(c.canjeTot)})` : ""}</div>` : d.estado === "enviada" && d.fechaEnvio ? `<div class="mini">${d.resolucion === "canje" ? "Canje" : "Enviada"} ${esc(fmtF(d.fechaEnvio))}</div>` : ""}${c.hayEscalado ? `<div class="mini ${c.balance < 0 ? "neg" : "pos"}">Escalado ${c.balance < 0 ? "no compensa" : "compensa"}</div>` : ""}</td>
+        <td><div class="seg" data-id="${esc(d.id)}">${["apuntada","enviada","abonada"].map(e => `<button type="button" data-est="${e}" class="${d.estado === e ? "on est-" + e : ""}" title="${ESTADOS[e]}">${e === "enviada" ? "Enviada" : ESTADOS[e]}</button>`).join("")}</div>${d.estado === "abonada" ? `<div class="mini">${d.fechaAbono ? esc(fmtF(d.fechaAbono)) : "sin fecha"}${d.formaAbono ? " · " + esc(d.formaAbono) : ""}${d.docAbono ? " · alb. abono " + esc(d.docAbono) : ""}${(d.canje || []).length ? ` · canje: ${d.canje.length} producto${d.canje.length === 1 ? "" : "s"} (${eur(c.canjeTot)})` : ""}</div>` : d.estado === "enviada" && d.fechaEnvio ? `<div class="mini">${d.resolucion === "canje" ? "Canje" : "Enviada"} ${esc(fmtF(d.fechaEnvio))}</div>` : ""}${c.hayEscalado ? `<div class="mini ${c.balance < 0 ? "neg" : "pos"}">Escalado ${c.balance < 0 ? "no compensa" : "compensa"}</div>` : ""}</td>
         <td><button class="btn ghost sm" data-abrir="${esc(d.id)}" type="button">Abrir</button></td></tr>`;
     }).join("") || `<tr><td colspan="7" class="empty">${sec.length ? "Ninguna devolución coincide." : "Todavía no hay devoluciones. Pulsa «+ Nueva devolución»."}</td></tr>`;
   }
   $("filtros").addEventListener("click", e => { const b = e.target.closest("[data-f]"); if (!b) return; filtro = b.dataset.f; renderLista(); });
   $("buscar").addEventListener("input", renderLista);
   document.addEventListener("click", e => { const a = e.target.closest("[data-abrir]"); if (a) abrir(a.dataset.abrir); });
+  document.addEventListener("click", e => {
+    const b = e.target.closest(".seg [data-est]"); if (!b) return;
+    const id = b.closest(".seg").dataset.id, est = b.dataset.est, d = lista.find(x => x.id === id);
+    if (!d || d.estado === est) return;
+    if (est === "abonada") { abrir(id); let n = 0; const ir = () => { const c = document.querySelector('#fEstado [data-e="abonada"]'); if (edit && edit.dev.id === id && c) c.click(); else if (!edit && ++n < 100) setTimeout(ir, 300); }; setTimeout(ir, 80); return; }
+    conTurno(() => {
+      const dev = { ...d }; delete dev.lineas; delete dev.pendiente;
+      dev.estado = est; if (est === "enviada" && !dev.fechaEnvio) dev.fechaEnvio = hoyISO();
+      dev.modificadoPor = turno.nombre;
+      encolar({ dev, lineas: (d.lineas || []).map(({ cn, producto, unidades, precioCompra, precioAbono }) => ({ cn, producto, unidades, precioCompra, precioAbono })) });
+      toast(`${d.proveedor}: ${ESTADOS[est]}${est === "enviada" ? " hoy" : ""}`);
+    });
+  });
 
   // ---------- formulario ----------
   const provs = sec => (sec === "repr" ? base.repr : base.diario) || [];
@@ -702,7 +736,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       if (it) { producto = it[1]; cn = c; pvp = +it[3] || 0; }
       else if (!catalogo.length) { toast("Cargando el listado de medicamentos… vuelve a pasar el código en unos segundos"); cargarCatalogo(); return; }
       else { toast("Código no encontrado en el listado: escribe el nombre del producto"); $("cjScan").select(); return; }
-    }
+    } else { const it = buscarNombre(v); if (it === "varios") { toast("Hay varios productos con ese nombre: elige uno de la lista"); $("cjScan").focus(); return; } if (it) { producto = it[1]; cn = String(it[0]); pvp = +it[3] || 0; } }
     const L = edit.dev.canje || (edit.dev.canje = []);
     const ya = L.find(l => cn && l.cn === cn);
     if (ya) ya.unidades = (+ya.unidades || 0) + 1; else L.push({ cn, producto, unidades: 1, precio: 0, pvp });
@@ -710,6 +744,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     if (!ya) { const inp = document.querySelector(`#tCanje tr[data-i="${L.length - 1}"] input[data-k="precio"]`); if (inp) inp.focus(); }
   }
   $("cjScan").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addCanje(); } });
+  $("cjScan").addEventListener("input", e => sugerir($("cjScan"), e, addCanje));
   $("cjAdd").onclick = addCanje;
   $("tCanje").addEventListener("input", e => {
     const inp = e.target.closest("input[data-k]"); if (!inp) return;
@@ -755,7 +790,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       if (it) { producto = it[1]; cn = c; pvp = +it[3] || 0; }
       else if (!catalogo.length) { toast("Cargando el listado de medicamentos… vuelve a pasar el código en unos segundos"); cargarCatalogo(); return; }
       else { toast("Código no encontrado en el listado: escribe el nombre del producto"); $("fScan").select(); return; }
-    }
+    } else { const it = buscarNombre(v); if (it === "varios") { toast("Hay varios productos con ese nombre: elige uno de la lista"); $("fScan").focus(); return; } if (it) { producto = it[1]; cn = String(it[0]); pvp = +it[3] || 0; } }
     const ya = edit.lineas.find(l => cn && l.cn === cn);
     if (ya) { ya.unidades = (+ya.unidades || 0) + 1; toast(`${producto}: ${ya.unidades} unidades`); }
     else edit.lineas.push({ cn, producto, unidades: 1, precioCompra: 0, precioAbono: 0, pvp });
@@ -764,6 +799,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const inp = document.querySelector(`#tLineas tr[data-i="${fila}"] input[data-k="precioCompra"]`); if (inp && !ya) inp.focus();
   }
   $("fScan").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addLinea(); } });
+  $("fScan").addEventListener("input", e => sugerir($("fScan"), e, addLinea));
   $("bAddLinea").onclick = addLinea;
   function pintarLineas(){
     $("tLineas").innerHTML = edit.lineas.map((l, i) => `<tr data-i="${i}">
