@@ -302,9 +302,12 @@
         <h2 style="margin:0">Pérdidas por proveedor</h2>
         <div class="row"><button class="btn ghost sm" id="bPrintRes" type="button">Imprimir / PDF</button><button class="btn ghost sm" id="bSaveRes" type="button">Guardar archivo</button></div>
       </div>
-      <div class="chips" id="periodos" style="margin-bottom:8px"></div>
-      <div class="chips" id="secRes" style="margin-bottom:8px"></div>
-      <div class="chips" id="motRes" style="margin-bottom:10px"></div>
+      <div class="grid3" style="margin-bottom:12px">
+        <div><label class="f" for="selPer">Periodo</label><select id="selPer" style="width:100%"></select>
+          <div id="perFechas" class="row hidden" style="margin-top:6px;gap:6px;flex-wrap:nowrap"><input type="date" id="perDesde" title="Desde" style="flex:1;min-width:0"><span class="mini">a</span><input type="date" id="perHasta" title="Hasta" style="flex:1;min-width:0"></div></div>
+        <div><label class="f" for="selSec">Apartado</label><select id="selSec" style="width:100%"></select></div>
+        <div><label class="f" for="selMot">Motivo</label><select id="selMot" style="width:100%"></select></div>
+      </div>
       <div class="tablewrap"><table>
         <thead><tr><th>Proveedor</th><th class="num">Devol.</th><th class="num">Valor devuelto</th><th class="num">Abonado</th><th class="num">Pérdida</th><th class="num">Ganado con escalados</th><th class="num">Balance</th></tr></thead>
         <tbody id="tRes"></tbody>
@@ -921,15 +924,19 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   $("bSaveList").onclick = () => guardarArchivo(listaHTML(), `Devoluciones ${SECCION[seccion]} ${hoyNombre()}.html`);
 
   // ---------- resumen ----------
-  const PERIODOS = [["mes","Este mes"],["3m","Últimos 3 meses"],["anio","Este año"],["todo","Todo"]];
-  function desdePeriodo(){
-    const d = new Date();
-    if (periodo === "mes") return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
-    if (periodo === "3m") { d.setMonth(d.getMonth() - 3); return d.toISOString().slice(0, 10); }
-    if (periodo === "anio") return `${d.getFullYear()}-01-01`;
-    return "";
+  const PERIODOS = [["mes","Este mes"],["mesant","Mes pasado"],["3m","Últimos 3 meses"],["6m","Últimos 6 meses"],["anio","Este año"],["anioant","Año pasado"],["todo","Todo"],["fechas","Elegir fechas…"]];
+  function rangoPeriodo(){
+    const d = new Date(), y = d.getFullYear(), m = d.getMonth(), f = (a, b, c) => `${a}-${String(b + 1).padStart(2, "0")}-${String(c).padStart(2, "0")}`;
+    if (periodo === "mes") return [f(y, m, 1), ""];
+    if (periodo === "mesant") { const p = new Date(y, m - 1, 1), u = new Date(y, m, 0); return [f(p.getFullYear(), p.getMonth(), 1), f(u.getFullYear(), u.getMonth(), u.getDate())]; }
+    if (periodo === "3m" || periodo === "6m") { const p = new Date(y, m - (periodo === "3m" ? 3 : 6), d.getDate()); return [f(p.getFullYear(), p.getMonth(), p.getDate()), ""]; }
+    if (periodo === "anio") return [`${y}-01-01`, ""];
+    if (periodo === "anioant") return [`${y - 1}-01-01`, `${y - 1}-12-31`];
+    if (periodo === "fechas") return [$("perDesde").value || "", $("perHasta").value || ""];
+    return ["", ""];
   }
-  const enPeriodo = () => { const desde = desdePeriodo(); return lista.filter(d => (secRes === "todas" || d.seccion === secRes) && (!desde || String(d.fechaDev) >= desde)); };
+  const nombrePeriodo = () => { if (periodo !== "fechas") return PERIODOS.find(p => p[0] === periodo)[1]; const [a, b] = rangoPeriodo(); return a || b ? `del ${a ? fmtF(a) : "principio"} al ${b ? fmtF(b) : "hoy"}` : "todas las fechas"; };
+  const enPeriodo = () => { const [desde, hasta] = rangoPeriodo(); return lista.filter(d => (secRes === "todas" || d.seccion === secRes) && (!desde || String(d.fechaDev) >= desde) && (!hasta || String(d.fechaDev) <= hasta)); };
   const motivoDe = d => d.motivo || "Sin motivo";
   function porMotivo(){
     const g = new Map();
@@ -954,20 +961,22 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     return rs.map(r => fila(r)).join("") + (rs.length ? fila(t, true) : `<tr><td colspan="7" class="empty">No hay devoluciones en este periodo.</td></tr>`);
   }
   function renderResumen(){
-    $("periodos").innerHTML = PERIODOS.map(([k, l]) => `<button class="chip${periodo === k ? " on" : ""}" data-p="${k}" type="button">${l}</button>`).join("");
-    $("secRes").innerHTML = [["todas","Todo"],["diario","Pedido diario"],["repr","Representantes"]].map(([k, l]) => `<button class="chip${secRes === k ? " on" : ""}" data-s="${k}" type="button">${l}</button>`).join("");
+    $("selPer").innerHTML = PERIODOS.map(([k, l]) => `<option value="${k}"${periodo === k ? " selected" : ""}>${l}</option>`).join("");
+    $("perFechas").classList.toggle("hidden", periodo !== "fechas");
+    $("selSec").innerHTML = [["todas","Todos"],["diario","Pedido diario"],["repr","Representantes"]].map(([k, l]) => `<option value="${k}"${secRes === k ? " selected" : ""}>${l}</option>`).join("");
     const pm = porMotivo();
     if (motRes !== "todos" && !pm.some(r => r.mot === motRes)) motRes = "todos";
-    $("motRes").innerHTML = `<span class="mini" style="align-self:center;margin-right:4px">Motivo:</span>` + [["todos", "Todos"], ...pm.map(r => [r.mot, r.mot + " · " + r.n])].map(([k, l]) => `<button class="chip${motRes === k ? " on" : ""}" data-m="${esc(k)}" type="button">${esc(l)}</button>`).join("");
+    $("selMot").innerHTML = [["todos", "Todos los motivos"], ...pm.map(r => [r.mot, r.mot + " (" + r.n + ")"])].map(([k, l]) => `<option value="${esc(k)}"${motRes === k ? " selected" : ""}>${esc(l)}</option>`).join("");
     $("tRes").innerHTML = filasRes(resumen());
     const np = enPeriodo().filter(d => calc(d).pendiente).length;
     if (np) $("tRes").innerHTML += `<tr><td colspan="7" class="mini">${np} devolución${np === 1 ? "" : "es"} todavía sin saber lo que nos pagarán: no cuentan hasta que se abonen.</td></tr>`;
     $("tMot").innerHTML = filasMot(pm);
   }
-  $("motRes").addEventListener("click", e => { const b = e.target.closest("[data-m]"); if (b) { motRes = b.dataset.m; renderResumen(); } });
-  $("periodos").addEventListener("click", e => { const b = e.target.closest("[data-p]"); if (b) { periodo = b.dataset.p; renderResumen(); } });
-  $("secRes").addEventListener("click", e => { const b = e.target.closest("[data-s]"); if (b) { secRes = b.dataset.s; renderResumen(); } });
-  const resHTML = () => pagina("Pérdidas por proveedor", `Farmacia San Antonio · ${PERIODOS.find(p => p[0] === periodo)[1]} · ${secRes === "todas" ? "todo" : SECCION[secRes]}${motRes === "todos" ? "" : " · motivo: " + motRes}`,
+  $("selMot").addEventListener("change", () => { motRes = $("selMot").value; renderResumen(); });
+  $("selPer").addEventListener("change", () => { periodo = $("selPer").value; if (periodo === "fechas" && !$("perDesde").value) { const d = new Date(); d.setMonth(d.getMonth() - 1); $("perDesde").value = d.toISOString().slice(0, 10); $("perHasta").value = hoyISO(); } renderResumen(); });
+  $("selSec").addEventListener("change", () => { secRes = $("selSec").value; renderResumen(); });
+  ["perDesde","perHasta"].forEach(id => $(id).addEventListener("change", renderResumen));
+  const resHTML = () => pagina("Pérdidas por proveedor", `Farmacia San Antonio · ${nombrePeriodo()} · ${secRes === "todas" ? "todo" : SECCION[secRes]}${motRes === "todos" ? "" : " · motivo: " + motRes}`,
     `<table><thead><tr><th>Proveedor</th><th class="n">Devol.</th><th class="n">Valor devuelto</th><th class="n">Abonado</th><th class="n">Pérdida</th><th class="n">Ganado escalados</th><th class="n">Balance</th></tr></thead><tbody>${filasRes(resumen())}</tbody></table>
     <h2 style="font-size:14pt;margin-top:8mm">Por motivo</h2><table><thead><tr><th>Motivo</th><th class="n">Devol.</th><th class="n">Valor devuelto</th><th class="n">Abonado</th><th class="n">Pérdida</th></tr></thead><tbody>${filasMot(porMotivo())}</tbody></table>`);
   $("bPrintRes").onclick = () => imprimirHTML(resHTML());
