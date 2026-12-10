@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Farmacia San Antonio · Apps</title>
+<meta name="theme-color" content="#2a7a72">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Farmacia">
+<link rel="manifest" href="inicio-manifest.json">
+<link rel="icon" type="image/png" href="farmacia-favicon-32.png">
+<link rel="apple-touch-icon" href="farmacia-apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#f2f7f6;--card:#fff;--ink:#1e3443;--muted:#5a6d76;--line:#d3e3e0;--acc:#2a7a72;--acc-2:#e3f5f2;--fill:#8ad1c9}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Source Sans 3",system-ui,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+  .wrap{max-width:720px;margin:0 auto;padding:22px 16px 40px}
+  header{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+  header img{width:58px;height:58px;border-radius:14px}
+  h1{font:700 26px "Bricolage Grotesque",system-ui,sans-serif;margin:0;color:var(--acc);line-height:1.1}
+  .sub{color:var(--muted);font-size:14px}
+  h2{font:700 13px "Source Sans 3",sans-serif;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 4px 8px}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  @media (min-width:560px){.grid{grid-template-columns:repeat(3,1fr)}}
+  a.app{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 14px;text-decoration:none;color:var(--ink);min-height:118px;transition:transform .08s,box-shadow .15s}
+  a.app:active{transform:scale(.97)}
+  a.app:hover{box-shadow:0 4px 14px rgba(30,52,67,.08);border-color:var(--fill)}
+  .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--acc-2);color:var(--acc)}
+  .ic svg{width:24px;height:24px}
+  .t{font:700 17px "Bricolage Grotesque",system-ui,sans-serif}
+  .d{font-size:13px;color:var(--muted);margin-top:-6px}
+  .pie{margin-top:28px;text-align:center;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="farmacia-192.png" alt="Farmacia San Antonio">
+    <div><h1>Farmacia San Antonio</h1><div class="sub">Las apps de la farmacia</div></div>
+  </header>
+
+  <h2>Mostrador</h2>
+  <div class="grid">
+    <a class="app" href="./index.html"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span><span class="t">Faltas</span><span class="d">Lo que piden y no tenemos</span></a>
+    <a class="app" href="./encargos.html"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/></svg></span><span class="t">Encargos</span><span class="d">Pedidos de pacientes</span></a>
+    <a class="app" href="./muestras.html"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8c-2-4-6-4-6-1s6 1 6 1zm0 0c2-4 6-4 6-1s-6 1-6 1z"/></svg></span><span class="t">Muestras</span><span class="d">Minitallas y regalos</span></a>
+  </div>
+
+  <h2>Gestión</h2>
+  <div class="grid">
+    <a class="app" href="./devoluciones.html"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg></span><span class="t">Devoluciones</span><span class="d">A proveedores</span></a>
+  </div>
+
+  <h2>Registro horario</h2>
+  <div class="grid">
+    <a class="app" href="./registro-farmacia.html"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="t">Horario Farmacia</span><span class="d">Fichar entrada y salida</span></a>
+    <a class="app" href="./registro-ortopedia.html"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="t">Horario Ortopedia</span><span class="d">Fichar entrada y salida</span></a>
+  </div>
+
+  <h2>Encuestas de satisfacción</h2>
+  <div class="grid">
+    <a class="app" href="https://opticacv.github.io/encuesta/"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17.3l-6.2 3.7 1.6-7L2 9.3l7.1-.6L12 2l2.9 6.7 7.1.6-5.4 4.7 1.6 7z"/></svg></span><span class="t">Encuesta Óptica</span><span class="d">Óptica Centro Visión</span></a>
+    <a class="app" href="https://opticacv.github.io/ortopedia/"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17.3l-6.2 3.7 1.6-7L2 9.3l7.1-.6L12 2l2.9 6.7 7.1.6-5.4 4.7 1.6 7z"/></svg></span><span class="t">Encuesta Ortopedia</span><span class="d">Ortopedia Centro Técnico</span></a>
+  </div>
+
+  <p class="pie">Cada app pide tu PIN al entrar.</p>
+</div>
+</body>
+</html>
