@@ -230,6 +230,44 @@ function initials(n){return n.trim().split(/\s+/).slice(0,2).map(function(w){ret
 cfg = Object.assign({}, cfg, lsGet("enc_cfg", {}));
 respuestas = lsGet("enc_resp", []);
 
+/* ---------- copia en la hoja de Google ---------- */
+var SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSghYb0c9E9xl4L1aXl-mmPmfdg8THmo84hXB7V4JG-WqOTgw/exec";
+var KEY = null;
+try{ var hp=new URLSearchParams(location.hash.slice(1)), hk=hp.get("k")||hp.get("clave"); if(hk){ localStorage.setItem("faltas-clave",hk); try{history.replaceState(null,"",location.pathname+location.search);}catch(e){} } KEY=localStorage.getItem("faltas-clave"); }catch(e){}
+var DISP = lsGet("enc_disp", null); if(!DISP){ DISP="d"+Math.random().toString(36).slice(2,8); lsSet("enc_disp",DISP); }
+var cola = lsGet("enc_cola", []), subiendo = false, sync = {ok:null, ts:0, cargando:false};
+function nuevoId(){ return "l"+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function encolar(r){
+  var c={dispositivo:DISP}; ["id","numero","fecha","cara","vendedor","vendedorNombre","bien","queja","mal","contacto","respondida","respuestaEnviada"].forEach(function(k){ if(r[k]!=null) c[k]=r[k]; });
+  cola = cola.filter(function(x){return x.id!==r.id;}).concat([c]); lsSet("enc_cola",cola); subir();
+}
+async function llamar(datos){
+  var res = await fetch(SCRIPT_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(Object.assign({k:KEY},datos))});
+  var j = await res.json(); if(j.error) throw new Error(j.error); return j;
+}
+async function subir(){
+  if(!KEY||subiendo||!cola.length) return;
+  subiendo=true; var lote=cola.slice(0,50), ok=false;
+  try{ await llamar({a:"satGuardar",items:lote}); cola=cola.filter(function(x){return lote.indexOf(x)<0;}); lsSet("enc_cola",cola); ok=true; }catch(e){}
+  subiendo=false; if(ok && cola.length) setTimeout(subir,500);
+}
+async function bajar(){
+  if(!KEY) return;
+  sync.cargando=true; if(S.screen==="panel") render();
+  try{
+    await subir();
+    var j = await llamar({a:"satEstado"}), porId={};
+    respuestas.forEach(function(x){ porId[x.id]=x; });
+    (j.items||[]).forEach(function(it){ if(!it.id) return; var l=porId[it.id]; if(l){ if(!cola.some(function(c){return c.id===it.id;})) Object.assign(l,it); } else { respuestas.push(it); porId[it.id]=it; } });
+    respuestas.sort(function(a,b){return String(b.fecha).localeCompare(String(a.fecha));});
+    lsSet("enc_resp",respuestas); sync.ok=true; sync.ts=Date.now();
+  }catch(e){ sync.ok=false; }
+  sync.cargando=false; if(S.screen==="panel") render();
+}
+setInterval(subir, 60000);
+window.addEventListener("online", subir);
+setTimeout(subir, 3000);
+
 /* ---------- kiosco ---------- */
 function steps(n){var h='<div class="steps" aria-hidden="true">';for(var i=1;i<=3;i++)h+='<i class="'+(i<=n?"on":"")+'"></i>';return h+'</div>';}
 
@@ -317,7 +355,7 @@ async function guardarValoracion(){
   var p=(async function(){
     r.numero = await siguienteNumero(); S.numero = r.numero;
     if(db){ var ref=await db.collection("respuestas").add(r); S.recId=ref.id; }
-    else { r.id="l"+Date.now(); respuestas.unshift(r); lsSet("enc_resp",respuestas); S.recId=r.id; }
+    else { r.id=nuevoId(); respuestas.unshift(r); lsSet("enc_resp",respuestas); encolar(r); S.recId=r.id; }
   })();
   S.savePromise=p;
   try{ await p; }catch(e){ S.saveFailed=true; }
@@ -343,9 +381,9 @@ async function enviar(){
       var r=Object.assign({cara:S.cara, vendedor:S.vendedor, vendedorNombre:sellerName(S.vendedor), fecha:new Date().toISOString()}, upd);
       r.numero = await siguienteNumero(); S.numero=r.numero;
       if(db){ await db.collection("respuestas").add(r); }
-      else { r.id="l"+Date.now(); respuestas.unshift(r); lsSet("enc_resp",respuestas); }
+      else { r.id=nuevoId(); respuestas.unshift(r); lsSet("enc_resp",respuestas); encolar(r); }
     } else if(db){ await db.doc("respuestas/"+S.recId).update(upd); }
-    else { var lr=respuestas.find(function(x){return x.id===S.recId;}); if(lr){ Object.assign(lr,upd); lsSet("enc_resp",respuestas); } }
+    else { var lr=respuestas.find(function(x){return x.id===S.recId;}); if(lr){ Object.assign(lr,upd); lsSet("enc_resp",respuestas); encolar(lr); } }
     terminar();
   }catch(e){
     S.err = e && e.code==="quota_exceeded" ? "Se ha llenado el almacenamiento. Avisa al personal, por favor." : "No se ha podido guardar. Inténtalo de nuevo.";
@@ -379,7 +417,7 @@ function renderPanel(){
   var all = ids.concat(extra);
 
   var h = '<section class="panel"><div class="panel-head"><div><h2>Opiniones de clientes</h2><p>'+
-    (mode==="db"?"Guardadas en la nube":"Guardadas solo en este dispositivo")+'</p></div>'+
+    (mode==="db"?"Guardadas en la nube":(KEY?(sync.cargando?"Cargando de la hoja de Google…":sync.ok===false?"Sin conexión con la hoja de Google: se ven las de este aparato":"Todas las opiniones, guardadas en la hoja de Google"+(cola.length?" · "+cola.length+" pendiente"+(cola.length>1?"s":"")+" de subir":"")):"Guardadas solo en este dispositivo"))+'</p></div>'+
     '<div class="seg" role="group" aria-label="Periodo">'+[["7","7 días"],["30","30 días"],["todo","Todo"]].map(function(p){
       return '<button type="button" data-rango="'+p[0]+'" class="'+(A.rango===p[0]?"on":"")+'">'+p[1]+'</button>';}).join("")+'</div></div>';
 
@@ -441,7 +479,7 @@ async function marcar(id,texto){
   var upd={respondida:new Date().toISOString(), respuestaEnviada:String(texto||"").slice(0,2000)};
   Object.assign(r,upd);
   if(db){ try{ await db.doc("respuestas/"+id).update(upd); }catch(e){} }
-  else { lsSet("enc_resp",respuestas); }
+  else { lsSet("enc_resp",respuestas); encolar(r); }
   if(S.screen==="panel") render();
 }
 function waNum(c){
@@ -570,7 +608,7 @@ function pinKey(k){
   if(A.pinTry.length>=4) return;
   A.pinTry+=k; render();
   if(A.pinTry.length===4){
-    if(A.pinTry===String(cfg.pin)){ A.pinTry=""; A.tab="todos"; go("panel"); }
+    if(A.pinTry===String(cfg.pin)){ A.pinTry=""; A.tab="todos"; go("panel"); bajar(); }
     else { setTimeout(function(){ A.pinTry=""; render(); var d=document.getElementById("dots"); if(d) d.classList.add("shake"); }, 200); }
   }
 }
