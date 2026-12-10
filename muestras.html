@@ -698,7 +698,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       <td><span class="pill balda">${esc(r.balda || "—")}</span></td>
       <td class="num"><b class="${n <= 0 ? "neg" : ""}" style="font-size:18px">${n}</b></td>
       <td class="num">${r.pvp && n > 0 ? eur(r.pvp * n) : "—"}</td>
-      <td class="num" style="white-space:nowrap"><button class="btn sm" type="button" data-dar="${esc(r.codigo)}"${n <= 0 ? " disabled" : ""}>Entregar</button> <button class="btn ghost sm" type="button" data-hist="${esc(r.codigo)}">Historial</button></td></tr>`).join("")
+      <td class="num" style="white-space:nowrap"><button class="btn sm" type="button" data-dar="${esc(r.codigo)}"${n <= 0 ? " disabled" : ""}>Entregar</button> <button class="btn ghost sm" type="button" data-hist="${esc(r.codigo)}">Historial</button> <button class="btn ghost sm" type="button" data-sitio="${esc(r.codigo)}" title="Cambiar de sitio">Sitio</button></td></tr>`).join("")
       || `<tr><td colspan="6" class="empty">${refs.size ? "Ninguna muestra coincide." : "Todavía no hay muestras. Apunta la primera en «Entrada»."}</td></tr>`;
     const ud = rows.reduce((a, x) => a + Math.max(0, x.n), 0), val = rows.reduce((a, x) => a + Math.max(0, x.n) * (+x.r.pvp || 0), 0);
     $("stockTot").textContent = `${rows.length} referencias · ${ud} unidades${val ? " · valor aproximado " + eur(val) + " (PVP)" : ""}`;
@@ -706,16 +706,46 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   ["sBuscar","sCat","sBalda","sTipo","sCero"].forEach(id => $(id).addEventListener(id === "sBuscar" ? "input" : "change", renderStock));
   document.addEventListener("click", e => {
     const d = e.target.closest("[data-dar]"); if (d) { mostrarVista("entregar"); elegir(refs.get(d.dataset.dar)); return; }
-    const h = e.target.closest("[data-hist]"); if (h) historial(h.dataset.hist);
+    const h = e.target.closest("[data-hist]"); if (h) { historial(h.dataset.hist); return; }
+    const st = e.target.closest("[data-sitio]");
+    if (st) { const r = refs.get(st.dataset.sitio); if (!r) return; conTurno(() => elegirSitio(r.balda, `¿Dónde está ahora «${r.producto}»?`, nuevo => {
+      if (nuevo === r.balda) return;
+      encolar({ refs: [{ codigo: r.codigo, cn: r.cn || "", producto: r.producto, tipo: r.tipo || "", categoria: r.categoria || "", balda: nuevo, laboratorio: r.laboratorio || "", pvp: +r.pvp || 0 }],
+        movs: [{ id: uid(), fecha: Date.now(), tipo: "sitio", codigo: r.codigo, unidades: 0, motivo: "Cambio de sitio", nota: `De ${r.balda || "—"} a ${nuevo}` }] });
+      toast(`${r.producto}: ahora en ${nuevo}`);
+    })); }
   });
-  const TIPO_MOV = { entrada:"Entrada", salida:"Entrega", baja:"Baja", recuento:"Recuento" };
+  const TIPO_MOV = { entrada:"Entrada", salida:"Entrega", baja:"Baja", recuento:"Recuento", sitio:"Cambio de sitio" };
+  function elegirSitio(actual, titulo, cb){
+    const bs = baldas();
+    modal(`<h2 style="margin-top:0">${esc(titulo)}</h2>
+      <label class="f" for="stSel">Sitio</label><select id="stSel" style="width:100%">${bs.map(b => `<option${b === actual ? " selected" : ""}>${esc(b)}</option>`).join("")}<option value="__nuevo">+ Dar de alta un sitio nuevo…</option></select>
+      <div id="stNuevoW" class="hidden" style="margin-top:8px"><label class="f" for="stNuevo">Nombre del sitio nuevo</label><input id="stNuevo" maxlength="30" placeholder="p. ej. Cajón 4, Estantería almacén…" style="width:100%"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" type="button" data-cerrar>Cancelar</button><button class="btn" type="button" id="stOk">Aceptar</button></div>`);
+    const nuevo = () => { const n = $("stSel").value === "__nuevo"; $("stNuevoW").classList.toggle("hidden", !n); if (n) $("stNuevo").focus(); };
+    $("stSel").addEventListener("change", nuevo); if (!bs.length) { $("stSel").value = "__nuevo"; nuevo(); }
+    $("stNuevo").addEventListener("keydown", e => { if (e.key === "Enter") $("stOk").click(); });
+    $("stOk").onclick = async () => {
+      let v = $("stSel").value;
+      if (v === "__nuevo") {
+        v = $("stNuevo").value.trim(); if (!v) { toast("Escribe el nombre del sitio"); $("stNuevo").focus(); return; }
+        const ya = bs.find(b => norm(b) === norm(v)); if (ya) v = ya;
+        else {
+          base.baldas = [...(base.baldas || []), v]; ls.set("mu-cache", JSON.stringify(base));
+          if (turno?.responsable) { try { await api("muAjustes", { baldas: base.baldas, categorias: base.categorias || [], limite: base.limite || 2, t: turno.t }); toast("Sitio nuevo dado de alta: " + v); } catch (e) { toast(e.message); } }
+          else toast("Sitio nuevo: " + v + " (la gerente puede ordenarlo en Ajustes)");
+        }
+      }
+      cerrarModal(); cb(v);
+    };
+  }
   function infoMov(m){
     const p = [];
     if (m.tipo === "entrada") { if (m.laboratorio) p.push(esc(m.laboratorio)); if (m.pedido) p.push("pedido " + esc(m.pedido)); if (m.condicion) p.push(esc(m.condicion)); }
     else { if (m.cliente) p.push("<b>" + esc(m.cliente) + "</b>"); if (m.motivo) p.push(esc(m.motivo)); if (m.ticket) p.push("ticket " + esc(m.ticket)); if (+m.importe) p.push(eur(m.importe)); if (m.nota) p.push(esc(m.nota)); }
     return p.join(" · ");
   }
-  function udMov(m){ const d = delta(m); return m.tipo === "recuento" ? `<b class="${d < 0 ? "neg" : d > 0 ? "pos" : ""}">${d > 0 ? "+" : ""}${d}</b>` : `<b class="${d < 0 ? "" : "pos"}">${d > 0 ? "+" : ""}${d}</b>`; }
+  function udMov(m){ if (m.tipo === "sitio") return "—"; const d = delta(m); return m.tipo === "recuento" ? `<b class="${d < 0 ? "neg" : d > 0 ? "pos" : ""}">${d > 0 ? "+" : ""}${d}</b>` : `<b class="${d < 0 ? "" : "pos"}">${d > 0 ? "+" : ""}${d}</b>`; }
   function historial(cod){
     const r = refs.get(cod) || { producto: cod };
     const ms_ = movs.filter(m => m.codigo === cod).slice().reverse();
@@ -858,7 +888,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       <td><input data-k="codigo" value="${esc(l.codigo)}" maxlength="30" placeholder="pasa el lector" style="width:130px"${l.existe ? " readonly" : ""}></td>
       <td><select data-k="tipo">${TIPOS.map(x => `<option${x === l.tipo ? " selected" : ""}>${x}</option>`).join("")}</select></td>
       <td><select data-k="categoria">${op(cats, l.categoria)}</select></td>
-      <td><select data-k="balda">${op(bals, l.balda)}</select></td>
+      <td><select data-k="balda">${op(bals, l.balda)}<option value="__nuevo">+ Sitio nuevo…</option></select></td>
       <td class="num"><input data-k="unidades" inputmode="numeric" value="${l.unidades}" class="nIn"></td>
       <td><button class="btn ghost sm" type="button" data-nq="${i}" title="Quitar">✕</button></td></tr>`).join("")
       || `<tr><td colspan="7" class="empty">Pasa el lector por la etiqueta de la primera muestra.</td></tr>`;
@@ -868,6 +898,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   $("tEntrada").addEventListener("input", e => {
     const el = e.target.closest("[data-k]"); if (!el) return;
     const l = lineas[+el.closest("tr").dataset.i], k = el.dataset.k;
+    if (k === "balda" && el.value === "__nuevo") { el.value = l.balda || ""; elegirSitio(l.balda, "¿Dónde se guarda?", v => { l.balda = v; pintarEntrada(); }); setTimeout(() => { const s_ = $("stSel"); if (s_) { s_.value = "__nuevo"; s_.dispatchEvent(new Event("change")); } }, 30); return; }
     l[k] = k === "unidades" ? (parseInt(el.value, 10) || 0) : el.value;
     if (k === "codigo" && !l.existe) { const r = refs.get(el.value.trim()); if (r) { Object.assign(l, lineaDeRef(r), { unidades: l.unidades }); pintarEntrada(); toast("Ese código ya existe: se suma a " + r.producto); } }
     if (k === "unidades") { const ud = lineas.reduce((a, x) => a + (+x.unidades || 0), 0); $("nTot").textContent = `${lineas.length} referencias · ${ud} unidades`; }
