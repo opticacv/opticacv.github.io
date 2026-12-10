@@ -356,6 +356,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
 (() => {
   const MOTIVOS = ["Caducado", "Próximo a caducar", "Rotura / defecto", "Error de pedido", "No pedido", "Exceso de stock", "Retirada sanitaria", "Otro"];
   const ESTADOS = { apuntada:"Apuntada", enviada:"Enviada / retirada", abonada:"Abonada" };
+  const perdHTML = p => p < -0.004 ? `<b class="pos">+${eur(-p)}</b>` : `<b class="${p > 0.004 ? "neg" : ""}">${eur(p)}</b>`;
   const PLAZO_DIARIO = 10;   // días para devolver al mayorista desde la fecha de pedido
   const msDia = iso => Date.parse(String(iso).slice(0, 10) + "T00:00:00Z");
   function plazo(d){
@@ -616,7 +617,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
         <td class="mini">${(d.lineas || []).length} art. · ${c.unidades} ud.</td>
         <td class="num">${eur(c.valorCompra)}</td>
         <td class="num">${eur(c.abonoReal)}<div class="mini">${d.estado === "abonada" ? (+d.importeAbonado && Math.abs(c.abonoReal - c.valorAbono) > 0.004 ? `<span class="neg">previsto ${eur(c.valorAbono)}</span>` : "abonado") : "previsto"}</div></td>
-        <td class="num ${c.perdida > 0.004 ? "neg" : ""}"><b>${eur(c.perdida)}</b><div class="mini">${pct(c.pctPerdida)}</div></td>
+        <td class="num">${perdHTML(c.perdida)}<div class="mini">${c.perdida < -0.004 ? "ganancia " + pct(-c.pctPerdida) : pct(c.pctPerdida)}</div></td>
         <td><span class="pill est-${d.estado}">${ESTADOS[d.estado] || d.estado}</span>${d.estado === "abonada" ? `<div class="mini">${d.fechaAbono ? esc(fmtF(d.fechaAbono)) : "sin fecha"}${d.formaAbono ? " · " + esc(d.formaAbono) : ""}${d.docAbono ? " · alb. abono " + esc(d.docAbono) : ""}${(d.canje || []).length ? ` · canje: ${d.canje.length} producto${d.canje.length === 1 ? "" : "s"} (${eur(c.canjeTot)})` : ""}</div>` : d.estado === "enviada" && d.fechaEnvio ? `<div class="mini">${d.resolucion === "canje" ? "Canje" : "Enviada"} ${esc(fmtF(d.fechaEnvio))}</div>` : ""}${c.hayEscalado ? `<div class="mini ${c.balance < 0 ? "neg" : "pos"}">Escalado ${c.balance < 0 ? "no compensa" : "compensa"}</div>` : ""}</td>
         <td><button class="btn ghost sm" data-abrir="${esc(d.id)}" type="button">Abrir</button></td></tr>`;
     }).join("") || `<tr><td colspan="7" class="empty">${sec.length ? "Ninguna devolución coincide." : "Todavía no hay devoluciones. Pulsa «+ Nueva devolución»."}</td></tr>`;
@@ -784,7 +785,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   $("tLineas").addEventListener("click", e => { const b = e.target.closest("[data-quitar]"); if (!b) return; edit.lineas.splice(+b.dataset.quitar, 1); edit.cambiado = true; pintarLineas(); });
   function pintarTotales(){
     if (!edit) return;
-    edit.lineas.forEach((l, i) => { const td = document.querySelector(`[data-perd="${i}"]`); if (td) { const p = ((+l.precioCompra || 0) - (+l.precioAbono || 0)) * (+l.unidades || 0); td.innerHTML = `<b class="${p > 0.004 ? "neg" : ""}">${eur(p)}</b>`; } });
+    edit.lineas.forEach((l, i) => { const td = document.querySelector(`[data-perd="${i}"]`); if (td) { const p = ((+l.precioCompra || 0) - (+l.precioAbono || 0)) * (+l.unidades || 0); td.innerHTML = perdHTML(p); } });
     const c = calc({ ...edit.dev, lineas: edit.lineas });
     const canje = edit.dev.resolucion === "canje";
     $("abPrev").textContent = eur(c.valorAbono);
@@ -803,7 +804,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     }
     $("totales").innerHTML = `<div class="tot"><div class="tl">Valor de lo devuelto (precio de compra)</div><div class="big">${eur(c.valorCompra)}</div><div class="mini">${edit.lineas.length} artículos · ${c.unidades} unidades</div></div>
       <div class="tot"><div class="tl">${canje ? "Valor del canje" : edit.dev.estado === "abonada" ? "Nos han abonado" : "Nos van a pagar (previsto)"}</div><div class="big">${eur(c.abonoReal)}</div></div>
-      <div class="tot ${c.perdida > 0.004 ? "malo" : ""}"><div class="tl">Pérdida (depreciación)</div><div class="big">${eur(c.perdida)}</div><div class="mini">${pct(c.pctPerdida)} de lo devuelto${+edit.dev.importeCompra ? " · " + pct(c.pctPerdidaAlb) + " del albarán" : ""}</div></div>${esc_}`;
+      <div class="tot ${c.perdida > 0.004 ? "malo" : c.perdida < -0.004 ? "bueno" : ""}"><div class="tl">${c.perdida < -0.004 ? "Ganancia: nos abonan más de lo que costó" : "Pérdida (depreciación)"}</div><div class="big">${c.perdida < -0.004 ? "+" + eur(-c.perdida) : eur(c.perdida)}</div><div class="mini">${pct(Math.abs(c.pctPerdida))} de lo devuelto${+edit.dev.importeCompra ? " · " + pct(Math.abs(c.pctPerdidaAlb)) + " del albarán" : ""}</div></div>${esc_}`;
   }
   $("fCancelar").onclick = () => { if (!confirmarSalir()) return; const s = edit.dev.seccion; edit = null; mostrarVista(s); };
   $("fGuardar").onclick = () => {
@@ -895,7 +896,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     return [...g.values()].sort((a, b) => b.perdida - a.perdida);
   }
   function filasMot(rs){
-    return rs.map(r => `<tr${motRes === r.mot ? ' class="urge"' : ""}><td>${esc(r.mot)}</td><td class="num n">${r.n}</td><td class="num n">${eur(r.valor)}</td><td class="num n">${eur(r.abono)}</td><td class="num n neg">${eur(r.perdida)}<div class="mini m">${pct(r.valor ? r.perdida / r.valor * 100 : 0)}</div></td></tr>`).join("") || `<tr><td colspan="5" class="empty">No hay devoluciones en este periodo.</td></tr>`;
+    return rs.map(r => `<tr${motRes === r.mot ? ' class="urge"' : ""}><td>${esc(r.mot)}</td><td class="num n">${r.n}</td><td class="num n">${eur(r.valor)}</td><td class="num n">${eur(r.abono)}</td><td class="num n ${r.perdida < -0.004 ? "pos" : "neg"}">${r.perdida < -0.004 ? "+" + eur(-r.perdida) + " ganancia" : eur(r.perdida)}<div class="mini m">${pct(r.valor ? Math.abs(r.perdida) / r.valor * 100 : 0)}</div></td></tr>`).join("") || `<tr><td colspan="5" class="empty">No hay devoluciones en este periodo.</td></tr>`;
   }
   function resumen(){
     const g = new Map();
@@ -908,7 +909,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   }
   function filasRes(rs){
     const t = rs.reduce((a, r) => ({ n: a.n + r.n, valor: a.valor + r.valor, abono: a.abono + r.abono, perdida: a.perdida + r.perdida, ganado: a.ganado + r.ganado }), { n:0, valor:0, abono:0, perdida:0, ganado:0 });
-    const fila = (r, tot) => { const bal = r.ganado - r.perdida; return `<tr${tot ? ' class="tot"' : ""}><td>${tot ? "<b>Total</b>" : esc(r.prov)}</td><td class="num n">${r.n}</td><td class="num n">${eur(r.valor)}</td><td class="num n">${eur(r.abono)}</td><td class="num n neg">${eur(r.perdida)}<div class="mini m">${pct(r.valor ? r.perdida / r.valor * 100 : 0)}</div></td><td class="num n">${r.ganado ? eur(r.ganado) : "—"}</td><td class="num n ${bal < 0 ? "neg" : "pos"}"><b>${r.ganado ? eur(bal) : "—"}</b></td></tr>`; };
+    const fila = (r, tot) => { const bal = r.ganado - r.perdida; return `<tr${tot ? ' class="tot"' : ""}><td>${tot ? "<b>Total</b>" : esc(r.prov)}</td><td class="num n">${r.n}</td><td class="num n">${eur(r.valor)}</td><td class="num n">${eur(r.abono)}</td><td class="num n ${r.perdida < -0.004 ? "pos" : "neg"}">${r.perdida < -0.004 ? "+" + eur(-r.perdida) + " ganancia" : eur(r.perdida)}<div class="mini m">${pct(r.valor ? Math.abs(r.perdida) / r.valor * 100 : 0)}</div></td><td class="num n">${r.ganado ? eur(r.ganado) : "—"}</td><td class="num n ${bal < 0 ? "neg" : "pos"}"><b>${r.ganado ? eur(bal) : "—"}</b></td></tr>`; };
     return rs.map(r => fila(r)).join("") + (rs.length ? fila(t, true) : `<tr><td colspan="7" class="empty">No hay devoluciones en este periodo.</td></tr>`);
   }
   function renderResumen(){
