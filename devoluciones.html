@@ -266,8 +266,18 @@
           <div><label class="f" for="fFormaAbono">¿Cómo nos han abonado?</label><select id="fFormaAbono"></select></div>
           <div><label class="f" for="fDocAbono">Nº de albarán de abono del proveedor</label><input id="fDocAbono" maxlength="30"></div>
         </div>
-        <label class="f">¿Cuánto nos han abonado de verdad?</label>
-        <div class="chips" id="fAbIgual"><button class="chip on" type="button" data-a="igual">Lo previsto: <span id="abPrev"></span></button><button class="chip" type="button" data-a="otro">Otra cantidad</button></div>
+        <div id="canjeBox" class="hidden">
+          <label class="f">Productos que nos dan en el canje</label>
+          <div class="row" style="margin-bottom:6px"><input id="cjScan" placeholder="Pasa el lector por el código o escribe el producto y pulsa Intro" style="flex:1 1 300px;background:#fff"><button class="btn ghost sm" id="cjAdd" type="button">Añadir</button></div>
+          <div class="tablewrap"><table class="lineas">
+            <thead><tr><th>Producto</th><th class="num">Unidades</th><th class="num">Precio (ud.)</th><th class="num">Valor</th><th></th></tr></thead>
+            <tbody id="tCanje"></tbody>
+          </table></div>
+          <div class="mini" id="cjTot" style="margin:6px 0 4px"></div>
+        </div>
+        <div id="abChipsW"><label class="f">¿Cuánto nos han abonado de verdad?</label>
+        <div class="chips" id="fAbIgual"><button class="chip on" type="button" data-a="igual">Lo previsto: <span id="abPrev"></span></button><button class="chip" type="button" data-a="otro">Otra cantidad</button></div></div>
+        <label class="f hidden" id="lDinero" for="fAbonado">Dinero abonado además del canje (€) · si no hay, déjalo vacío</label>
         <input id="fAbonado" class="hidden" inputmode="decimal" placeholder="Importe real abonado (€)" style="max-width:260px;margin-top:8px">
         <div class="mini" id="abDif" style="margin-top:6px"></div>
       </div>
@@ -289,12 +299,18 @@
         <div class="row"><button class="btn ghost sm" id="bPrintRes" type="button">Imprimir / PDF</button><button class="btn ghost sm" id="bSaveRes" type="button">Guardar archivo</button></div>
       </div>
       <div class="chips" id="periodos" style="margin-bottom:8px"></div>
-      <div class="chips" id="secRes" style="margin-bottom:10px"></div>
+      <div class="chips" id="secRes" style="margin-bottom:8px"></div>
+      <div class="chips" id="motRes" style="margin-bottom:10px"></div>
       <div class="tablewrap"><table>
         <thead><tr><th>Proveedor</th><th class="num">Devol.</th><th class="num">Valor devuelto</th><th class="num">Abonado</th><th class="num">Pérdida</th><th class="num">Ganado con escalados</th><th class="num">Balance</th></tr></thead>
         <tbody id="tRes"></tbody>
       </table></div>
       <p class="hint">Balance = lo que ganamos con los escalados − lo que perdemos en devoluciones y canjes. En rojo: ese escalado no compensa.</p>
+      <h2 style="margin-top:18px">Por motivo</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Motivo</th><th class="num">Devol.</th><th class="num">Valor devuelto</th><th class="num">Abonado</th><th class="num">Pérdida</th></tr></thead>
+        <tbody id="tMot"></tbody>
+      </table></div>
     </div>
   </section>
 
@@ -385,7 +401,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   let cola = ls.json("dev-cola", []);
   const guardarCola = () => ls.set("dev-cola", JSON.stringify(cola));
   let base = ls.json("dev-cache", { devs:[], diario:[], repr:[] });
-  let seccion = "diario", filtro = "todas", periodo = "mes", secRes = "todas", admin = null, adminTimer = null, fails = 0, lockUntil = 0;
+  let seccion = "diario", filtro = "todas", periodo = "mes", secRes = "todas", motRes = "todos", admin = null, adminTimer = null, fails = 0, lockUntil = 0;
   let edit = null;   // devolución que se está editando
 
   // ---------- utilidades ----------
@@ -409,12 +425,13 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const ls_ = d.lineas || [];
     const valorCompra = ls_.reduce((a, l) => a + (+l.precioCompra || 0) * (+l.unidades || 0), 0);
     const valorAbono = ls_.reduce((a, l) => a + (+l.precioAbono || 0) * (+l.unidades || 0), 0);
-    const abonoReal = d.estado === "abonada" && +d.importeAbonado ? +d.importeAbonado : valorAbono;
+    const canjeTot = (d.canje || []).reduce((a, l) => a + (+l.precio || 0) * (+l.unidades || 0), 0);
+    const abonoReal = d.estado === "abonada" && canjeTot > 0 ? canjeTot + (+d.importeAbonado || 0) : d.estado === "abonada" && +d.importeAbonado ? +d.importeAbonado : valorAbono;
     const perdida = valorCompra - abonoReal;
     const imp = +d.importeCompra || 0, esc_ = +d.escalado || 0;
     const ganado = imp * esc_ / 100;
     return {
-      unidades: ls_.reduce((a, l) => a + (+l.unidades || 0), 0), valorCompra, valorAbono, abonoReal, perdida,
+      unidades: ls_.reduce((a, l) => a + (+l.unidades || 0), 0), valorCompra, valorAbono, abonoReal, canjeTot, perdida,
       pctPerdida: valorCompra ? perdida / valorCompra * 100 : 0,          // % perdido de lo que se devuelve
       pctDevuelto: imp ? valorCompra / imp * 100 : 0,                      // % del albarán que se ha tenido que devolver
       pctPerdidaAlb: imp ? perdida / imp * 100 : 0,                        // % de pérdida sobre el total del albarán
@@ -600,7 +617,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
         <td class="num">${eur(c.valorCompra)}</td>
         <td class="num">${eur(c.abonoReal)}<div class="mini">${d.estado === "abonada" ? (+d.importeAbonado && Math.abs(c.abonoReal - c.valorAbono) > 0.004 ? `<span class="neg">previsto ${eur(c.valorAbono)}</span>` : "abonado") : "previsto"}</div></td>
         <td class="num ${c.perdida > 0.004 ? "neg" : ""}"><b>${eur(c.perdida)}</b><div class="mini">${pct(c.pctPerdida)}</div></td>
-        <td><span class="pill est-${d.estado}">${ESTADOS[d.estado] || d.estado}</span>${d.estado === "abonada" ? `<div class="mini">${d.fechaAbono ? esc(fmtF(d.fechaAbono)) : "sin fecha"}${d.formaAbono ? " · " + esc(d.formaAbono) : ""}${d.docAbono ? " · alb. abono " + esc(d.docAbono) : ""}</div>` : d.estado === "enviada" && d.fechaEnvio ? `<div class="mini">${d.resolucion === "canje" ? "Canje" : "Enviada"} ${esc(fmtF(d.fechaEnvio))}</div>` : ""}${c.hayEscalado ? `<div class="mini ${c.balance < 0 ? "neg" : "pos"}">Escalado ${c.balance < 0 ? "no compensa" : "compensa"}</div>` : ""}</td>
+        <td><span class="pill est-${d.estado}">${ESTADOS[d.estado] || d.estado}</span>${d.estado === "abonada" ? `<div class="mini">${d.fechaAbono ? esc(fmtF(d.fechaAbono)) : "sin fecha"}${d.formaAbono ? " · " + esc(d.formaAbono) : ""}${d.docAbono ? " · alb. abono " + esc(d.docAbono) : ""}${(d.canje || []).length ? ` · canje: ${d.canje.length} producto${d.canje.length === 1 ? "" : "s"} (${eur(c.canjeTot)})` : ""}</div>` : d.estado === "enviada" && d.fechaEnvio ? `<div class="mini">${d.resolucion === "canje" ? "Canje" : "Enviada"} ${esc(fmtF(d.fechaEnvio))}</div>` : ""}${c.hayEscalado ? `<div class="mini ${c.balance < 0 ? "neg" : "pos"}">Escalado ${c.balance < 0 ? "no compensa" : "compensa"}</div>` : ""}</td>
         <td><button class="btn ghost sm" data-abrir="${esc(d.id)}" type="button">Abrir</button></td></tr>`;
     }).join("") || `<tr><td colspan="7" class="empty">${sec.length ? "Ninguna devolución coincide." : "Todavía no hay devoluciones. Pulsa «+ Nueva devolución»."}</td></tr>`;
   }
@@ -618,7 +635,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   }
   function nueva(){
     conTurno(() => {
-      edit = { nuevo: true, cambiado: false, dev: { id: uid(), seccion, proveedor:"", fechaDev: hoyISO(), albaranDev:"", fechaPedido:"", albaranCompra:"", importeCompra:0, escalado:0, motivo:"", resolucion: seccion === "repr" ? "canje" : "devolucion", fechaEnvio:"", estado:"apuntada", fechaAbono:"", importeAbonado:0, formaAbono:"", docAbono:"", nota:"", mostrador: cfg.mostrador }, lineas: [] };
+      edit = { nuevo: true, cambiado: false, dev: { id: uid(), seccion, proveedor:"", fechaDev: hoyISO(), albaranDev:"", fechaPedido:"", albaranCompra:"", importeCompra:0, escalado:0, motivo:"", resolucion: seccion === "repr" ? "canje" : "devolucion", fechaEnvio:"", estado:"apuntada", fechaAbono:"", importeAbonado:0, formaAbono:"", docAbono:"", canje: [], nota:"", mostrador: cfg.mostrador }, lineas: [] };
       pintarForm(); mostrarVista("form"); $("fProv").focus();
     });
   }
@@ -626,7 +643,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const d = lista.find(x => x.id === id); if (!d) return;
     conTurno(() => {
       edit = { nuevo: false, cambiado: false, dev: { ...d }, lineas: (d.lineas || []).map(l => ({ ...l })) };
-      delete edit.dev.lineas; delete edit.dev.pendiente;
+      delete edit.dev.lineas; delete edit.dev.pendiente; edit.dev.canje = (d.canje || []).map(l => ({ ...l }));
       pintarForm(); mostrarVista("form");
     });
   }
@@ -652,26 +669,72 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     document.querySelectorAll("#fEstado .chip").forEach(c => c.classList.toggle("on", c.dataset.e === edit.dev.estado));
     const ab = edit.dev.estado === "abonada", otro = !!(+edit.dev.importeAbonado) || edit.abOtro;
     $("boxAbono").classList.toggle("hidden", !ab);
+    const cj = ab && (edit.dev.formaAbono === "Producto (canje)" || edit.dev.resolucion === "canje");
+    $("canjeBox").classList.toggle("hidden", !cj); $("abChipsW").classList.toggle("hidden", cj); $("lDinero").classList.toggle("hidden", !cj);
     document.querySelectorAll("#fAbIgual .chip").forEach(c => c.classList.toggle("on", (c.dataset.a === "otro") === !!otro));
-    $("fAbonado").classList.toggle("hidden", !otro);
+    $("fAbonado").classList.toggle("hidden", !otro && !cj);
+    $("fAbonado").placeholder = cj ? "0,00" : "Importe real abonado (€)";
+    if (cj) pintarCanje();
   }
+  function pintarCanje(){
+    const L = edit.dev.canje || (edit.dev.canje = []);
+    $("tCanje").innerHTML = L.map((l, i) => `<tr data-i="${i}">
+      <td><input data-k="producto" value="${esc(l.producto)}" maxlength="80" class="prodIn" style="background:#fff">${l.cn ? `<div class="mini">CN ${esc(l.cn)}${l.pvp ? " · PVP " + eur(l.pvp) : ""}</div>` : ""}</td>
+      <td class="num"><input data-k="unidades" inputmode="decimal" value="${dec(l.unidades)}" class="nIn" style="background:#fff"></td>
+      <td class="num"><input data-k="precio" inputmode="decimal" value="${dec(l.precio)}" placeholder="0,00" class="nIn" style="background:#fff"></td>
+      <td class="num" data-cv="${i}"></td>
+      <td><button class="btn ghost sm" data-cjq="${i}" type="button" title="Quitar">✕</button></td></tr>`).join("")
+      || `<tr><td colspan="5" class="empty">Pasa el lector por el producto que os da el representante.</td></tr>`;
+    pintarCanjeTot();
+  }
+  function pintarCanjeTot(){
+    const L = edit.dev.canje || [];
+    L.forEach((l, i) => { const td = document.querySelector(`[data-cv="${i}"]`); if (td) td.innerHTML = `<b>${eur((+l.precio || 0) * (+l.unidades || 0))}</b>`; });
+    const t = L.reduce((a, l) => a + (+l.precio || 0) * (+l.unidades || 0), 0);
+    $("cjTot").innerHTML = L.length ? `Valor del canje: <b>${eur(t)}</b>${+edit.dev.importeAbonado ? ` + dinero <b>${eur(edit.dev.importeAbonado)}</b> = <b>${eur(t + +edit.dev.importeAbonado)}</b>` : ""}` : "";
+  }
+  function addCanje(){
+    const v = $("cjScan").value.trim(); if (!v) return;
+    let producto = v, cn = "", pvp = 0;
+    if (/^[\d.\-\s]{6,}$/.test(v)) {
+      const c = parseCn(v), it = c && catByCn.get(c);
+      if (it) { producto = it[1]; cn = c; pvp = +it[3] || 0; }
+      else if (!catalogo.length) { toast("Cargando el listado de medicamentos… vuelve a pasar el código en unos segundos"); cargarCatalogo(); return; }
+      else { toast("Código no encontrado en el listado: escribe el nombre del producto"); $("cjScan").select(); return; }
+    }
+    const L = edit.dev.canje || (edit.dev.canje = []);
+    const ya = L.find(l => cn && l.cn === cn);
+    if (ya) ya.unidades = (+ya.unidades || 0) + 1; else L.push({ cn, producto, unidades: 1, precio: 0, pvp });
+    edit.cambiado = true; $("cjScan").value = ""; pintarCanje(); pintarTotales();
+    if (!ya) { const inp = document.querySelector(`#tCanje tr[data-i="${L.length - 1}"] input[data-k="precio"]`); if (inp) inp.focus(); }
+  }
+  $("cjScan").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addCanje(); } });
+  $("cjAdd").onclick = addCanje;
+  $("tCanje").addEventListener("input", e => {
+    const inp = e.target.closest("input[data-k]"); if (!inp) return;
+    const l = edit.dev.canje[+inp.closest("tr").dataset.i], k = inp.dataset.k;
+    l[k] = k === "producto" ? inp.value : numIn(inp.value); edit.cambiado = true; pintarCanjeTot(); pintarTotales();
+  });
+  $("tCanje").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); $("cjScan").focus(); } });
+  $("tCanje").addEventListener("click", e => { const b = e.target.closest("[data-cjq]"); if (!b) return; edit.dev.canje.splice(+b.dataset.cjq, 1); edit.cambiado = true; pintarCanje(); pintarTotales(); });
   $("fAbIgual").addEventListener("click", e => {
     const b = e.target.closest("[data-a]"); if (!b) return; edit.cambiado = true;
     edit.abOtro = b.dataset.a === "otro";
     if (!edit.abOtro) { $("fAbonado").value = ""; edit.dev.importeAbonado = 0; }
     pintarEstado(); pintarTotales(); if (edit.abOtro) $("fAbonado").focus();
   });
-  $("fResol").addEventListener("click", e => { const b = e.target.closest("[data-r]"); if (!b) return; edit.dev.resolucion = b.dataset.r; edit.cambiado = true; pintarResol(); pintarTotales(); });
+  $("fResol").addEventListener("click", e => { const b = e.target.closest("[data-r]"); if (!b) return; edit.dev.resolucion = b.dataset.r; edit.cambiado = true; pintarResol(); pintarEstado(); pintarTotales(); });
   $("fEstado").addEventListener("click", e => {
     const b = e.target.closest("[data-e]"); if (!b) return; edit.dev.estado = b.dataset.e; edit.cambiado = true;
     if (b.dataset.e === "enviada" && !$("fFechaEnvio").value) $("fFechaEnvio").value = hoyISO();
     if (b.dataset.e === "abonada" && !$("fFechaAbono").value) $("fFechaAbono").value = hoyISO();
+    if (b.dataset.e === "abonada" && edit.dev.resolucion === "canje" && !$("fFormaAbono").value) $("fFormaAbono").value = "Producto (canje)";
     leerForm(); pintarEstado(); pintarTotales(); pintarPlazo();
     if (b.dataset.e === "abonada") $("boxAbono").scrollIntoView({ behavior:"smooth", block:"center" });
   });
   $("fProv").addEventListener("change", () => { const o = $("fProv").value === "__otro"; $("fProvOtro").classList.toggle("hidden", !o); if (o) $("fProvOtro").focus(); });
   ["fProv","fProvOtro","fFechaDev","fAlbDev","fMotivo","fFechaPed","fAlbCompra","fImporte","fEscalado","fFechaEnvio","fFechaAbono","fAbonado","fNota","fFormaAbono","fDocAbono"].forEach(id =>
-    $(id).addEventListener("input", () => { if (!edit) return; edit.cambiado = true; leerForm(); if (["fImporte","fEscalado","fAbonado"].includes(id)) pintarTotales(); if (["fFechaPed","fFechaEnvio"].includes(id)) pintarPlazo(); }));
+    $(id).addEventListener("input", () => { if (!edit) return; edit.cambiado = true; leerForm(); if (["fImporte","fEscalado","fAbonado"].includes(id)) pintarTotales(); if (["fFechaPed","fFechaEnvio"].includes(id)) pintarPlazo(); if (id === "fFormaAbono") { pintarEstado(); pintarTotales(); } if (id === "fAbonado" && edit.dev.canje) pintarCanjeTot(); }));
   function leerForm(){
     const d = edit.dev;
     d.proveedor = $("fProv").value === "__otro" ? $("fProvOtro").value.trim() : $("fProv").value;
@@ -726,7 +789,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const canje = edit.dev.resolucion === "canje";
     $("abPrev").textContent = eur(c.valorAbono);
     const dif = c.abonoReal - c.valorAbono;
-    $("abDif").innerHTML = edit.dev.estado === "abonada" && +edit.dev.importeAbonado && Math.abs(dif) > 0.004
+    $("abDif").innerHTML = edit.dev.estado === "abonada" && (+edit.dev.importeAbonado || c.canjeTot > 0) && Math.abs(dif) > 0.004
       ? `<b class="${dif < 0 ? "neg" : "pos"}">${dif < 0 ? "Nos han abonado " + eur(-dif) + " menos de lo previsto" : "Nos han abonado " + eur(dif) + " más de lo previsto"}</b> (previsto ${eur(c.valorAbono)}, abonado ${eur(c.abonoReal)}). La pérdida se calcula con lo abonado de verdad.`
       : "";
     let esc_ = "";
@@ -750,6 +813,10 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     if (!edit.lineas.length) { toast("Añade al menos un artículo"); $("fScan").focus(); return; }
     const sinPrecio = edit.lineas.find(l => !(+l.unidades > 0) || !(+l.precioCompra > 0));
     if (sinPrecio) { toast(`Falta unidades o precio de compra en «${sinPrecio.producto}»`); return; }
+    d.canje = (d.canje || []).filter(l => String(l.producto || "").trim());
+    const cjMal = d.estado === "abonada" && d.canje.find(l => !(+l.unidades > 0) || !(+l.precio > 0));
+    if (cjMal) { toast(`Falta unidades o precio en el canje: «${cjMal.producto}»`); return; }
+    d.canje = d.canje.map(({ cn, producto, unidades, precio }) => ({ cn, producto, unidades, precio }));
     const lineas = edit.lineas.map(({ cn, producto, unidades, precioCompra, precioAbono }) => ({ cn, producto, unidades, precioCompra, precioAbono }));
     const dev = { ...d, creadoPor: d.creadoPor || turno.nombre, creado: d.creado || Date.now(), modificadoPor: turno.nombre };
     encolar({ dev, lineas });
@@ -820,9 +887,19 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     if (periodo === "anio") return `${d.getFullYear()}-01-01`;
     return "";
   }
+  const enPeriodo = () => { const desde = desdePeriodo(); return lista.filter(d => (secRes === "todas" || d.seccion === secRes) && (!desde || String(d.fechaDev) >= desde)); };
+  const motivoDe = d => d.motivo || "Sin motivo";
+  function porMotivo(){
+    const g = new Map();
+    enPeriodo().forEach(d => { const c = calc(d), k = motivoDe(d); const r = g.get(k) || { mot: k, n: 0, valor: 0, abono: 0, perdida: 0 }; r.n++; r.valor += c.valorCompra; r.abono += c.abonoReal; r.perdida += c.perdida; g.set(k, r); });
+    return [...g.values()].sort((a, b) => b.perdida - a.perdida);
+  }
+  function filasMot(rs){
+    return rs.map(r => `<tr${motRes === r.mot ? ' class="urge"' : ""}><td>${esc(r.mot)}</td><td class="num n">${r.n}</td><td class="num n">${eur(r.valor)}</td><td class="num n">${eur(r.abono)}</td><td class="num n neg">${eur(r.perdida)}<div class="mini m">${pct(r.valor ? r.perdida / r.valor * 100 : 0)}</div></td></tr>`).join("") || `<tr><td colspan="5" class="empty">No hay devoluciones en este periodo.</td></tr>`;
+  }
   function resumen(){
-    const desde = desdePeriodo(), g = new Map();
-    lista.filter(d => (secRes === "todas" || d.seccion === secRes) && (!desde || String(d.fechaDev) >= desde)).forEach(d => {
+    const g = new Map();
+    enPeriodo().filter(d => motRes === "todos" || motivoDe(d) === motRes).forEach(d => {
       const c = calc(d), k = d.proveedor || "—";
       const r = g.get(k) || { prov: k, n: 0, valor: 0, abono: 0, perdida: 0, ganado: 0 };
       r.n++; r.valor += c.valorCompra; r.abono += c.abonoReal; r.perdida += c.perdida; r.ganado += c.ganado; g.set(k, r);
@@ -837,12 +914,18 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   function renderResumen(){
     $("periodos").innerHTML = PERIODOS.map(([k, l]) => `<button class="chip${periodo === k ? " on" : ""}" data-p="${k}" type="button">${l}</button>`).join("");
     $("secRes").innerHTML = [["todas","Todo"],["diario","Pedido diario"],["repr","Representantes"]].map(([k, l]) => `<button class="chip${secRes === k ? " on" : ""}" data-s="${k}" type="button">${l}</button>`).join("");
+    const pm = porMotivo();
+    if (motRes !== "todos" && !pm.some(r => r.mot === motRes)) motRes = "todos";
+    $("motRes").innerHTML = `<span class="mini" style="align-self:center;margin-right:4px">Motivo:</span>` + [["todos", "Todos"], ...pm.map(r => [r.mot, r.mot + " · " + r.n])].map(([k, l]) => `<button class="chip${motRes === k ? " on" : ""}" data-m="${esc(k)}" type="button">${esc(l)}</button>`).join("");
     $("tRes").innerHTML = filasRes(resumen());
+    $("tMot").innerHTML = filasMot(pm);
   }
+  $("motRes").addEventListener("click", e => { const b = e.target.closest("[data-m]"); if (b) { motRes = b.dataset.m; renderResumen(); } });
   $("periodos").addEventListener("click", e => { const b = e.target.closest("[data-p]"); if (b) { periodo = b.dataset.p; renderResumen(); } });
   $("secRes").addEventListener("click", e => { const b = e.target.closest("[data-s]"); if (b) { secRes = b.dataset.s; renderResumen(); } });
-  const resHTML = () => pagina("Pérdidas por proveedor", `Farmacia San Antonio · ${PERIODOS.find(p => p[0] === periodo)[1]} · ${secRes === "todas" ? "todo" : SECCION[secRes]}`,
-    `<table><thead><tr><th>Proveedor</th><th class="n">Devol.</th><th class="n">Valor devuelto</th><th class="n">Abonado</th><th class="n">Pérdida</th><th class="n">Ganado escalados</th><th class="n">Balance</th></tr></thead><tbody>${filasRes(resumen())}</tbody></table>`);
+  const resHTML = () => pagina("Pérdidas por proveedor", `Farmacia San Antonio · ${PERIODOS.find(p => p[0] === periodo)[1]} · ${secRes === "todas" ? "todo" : SECCION[secRes]}${motRes === "todos" ? "" : " · motivo: " + motRes}`,
+    `<table><thead><tr><th>Proveedor</th><th class="n">Devol.</th><th class="n">Valor devuelto</th><th class="n">Abonado</th><th class="n">Pérdida</th><th class="n">Ganado escalados</th><th class="n">Balance</th></tr></thead><tbody>${filasRes(resumen())}</tbody></table>
+    <h2 style="font-size:14pt;margin-top:8mm">Por motivo</h2><table><thead><tr><th>Motivo</th><th class="n">Devol.</th><th class="n">Valor devuelto</th><th class="n">Abonado</th><th class="n">Pérdida</th></tr></thead><tbody>${filasMot(porMotivo())}</tbody></table>`);
   $("bPrintRes").onclick = () => imprimirHTML(resHTML());
   $("bSaveRes").onclick = () => guardarArchivo(resHTML(), `Perdidas devoluciones ${hoyNombre()}.html`);
 
