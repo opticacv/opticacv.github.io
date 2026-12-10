@@ -140,6 +140,9 @@
   .tot .big{font:700 22px var(--display);margin-top:2px}
   .tot.malo{border-color:var(--red);background:var(--red-2)} .tot.malo .big{color:var(--red)}
   .tot.bueno{border-color:var(--acc);background:var(--acc-2)} .tot.bueno .big{color:var(--acc)}
+  .abonobox{margin-top:14px;border:2px solid var(--acc);border-radius:12px;padding:12px 14px;background:var(--acc-2)}
+  .abonobox h3{margin:0 0 8px;font:700 16px var(--display);color:var(--acc)}
+  .abonobox .grid3 input,.abonobox .grid3 select{background:#fff}
 </style>
 </head>
 <body>
@@ -251,9 +254,19 @@
         <div><label class="f" for="fFechaEnvio" id="lFechaEnvio">Fecha de envío o retirada</label><input id="fFechaEnvio" type="date"></div>
         <div><label class="f">Estado</label>
           <div class="chips" id="fEstado"><button class="chip on" type="button" data-e="apuntada">Apuntada</button><button class="chip" type="button" data-e="enviada">Enviada / retirada</button><button class="chip" type="button" data-e="abonada">Abonada</button></div></div>
-        <div><label class="f" for="fFechaAbono">Fecha del abono</label><input id="fFechaAbono" type="date"></div>
-        <div><label class="f" for="fAbonado">Importe abonado de verdad (€)</label><input id="fAbonado" inputmode="decimal" placeholder="si es distinto del previsto"></div>
         <div><label class="f" for="fNota">Nota</label><input id="fNota" maxlength="300"></div>
+      </div>
+      <div id="boxAbono" class="abonobox hidden">
+        <h3>Abono recibido</h3>
+        <div class="grid3">
+          <div><label class="f" for="fFechaAbono">Fecha del abono</label><input id="fFechaAbono" type="date"></div>
+          <div><label class="f" for="fFormaAbono">¿Cómo nos han abonado?</label><select id="fFormaAbono"></select></div>
+          <div><label class="f" for="fDocAbono">Nº de albarán de abono del proveedor</label><input id="fDocAbono" maxlength="30"></div>
+        </div>
+        <label class="f">¿Cuánto nos han abonado de verdad?</label>
+        <div class="chips" id="fAbIgual"><button class="chip on" type="button" data-a="igual">Lo previsto: <span id="abPrev"></span></button><button class="chip" type="button" data-a="otro">Otra cantidad</button></div>
+        <input id="fAbonado" class="hidden" inputmode="decimal" placeholder="Importe real abonado (€)" style="max-width:260px;margin-top:8px">
+        <div class="mini" id="abDif" style="margin-top:6px"></div>
       </div>
       <div class="row" style="margin-top:16px;justify-content:flex-end">
         <button class="btn ghost" id="fBorrar" type="button">Borrar</button>
@@ -324,6 +337,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
 (() => {
   const MOTIVOS = ["Caducado", "Próximo a caducar", "Rotura / defecto", "Error de pedido", "No pedido", "Exceso de stock", "Retirada sanitaria", "Otro"];
   const ESTADOS = { apuntada:"Apuntada", enviada:"Enviada / retirada", abonada:"Abonada" };
+  const FORMAS = ["Nota de abono", "Factura rectificativa", "Descuento en la factura", "Transferencia", "Producto (canje)"];
   const SECCION = { diario:"pedido diario", repr:"representantes" };
   const REFRESCO = 30000;
 
@@ -560,9 +574,9 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
         <td><b>${esc(d.proveedor || "—")}</b>${d.resolucion === "canje" ? ` <span class="pill es-avisado">Canje</span>` : ""}<div class="mini">${esc(fmtF(d.fechaDev))}${d.albaranDev ? " · alb. " + esc(d.albaranDev) : ""}${d.motivo ? " · " + esc(d.motivo) : ""}${d.pendiente ? " · enviando…" : ""}</div></td>
         <td class="mini">${(d.lineas || []).length} art. · ${c.unidades} ud.</td>
         <td class="num">${eur(c.valorCompra)}</td>
-        <td class="num">${eur(c.abonoReal)}</td>
+        <td class="num">${eur(c.abonoReal)}<div class="mini">${d.estado === "abonada" ? (+d.importeAbonado && Math.abs(c.abonoReal - c.valorAbono) > 0.004 ? `<span class="neg">previsto ${eur(c.valorAbono)}</span>` : "abonado") : "previsto"}</div></td>
         <td class="num ${c.perdida > 0.004 ? "neg" : ""}"><b>${eur(c.perdida)}</b><div class="mini">${pct(c.pctPerdida)}</div></td>
-        <td><span class="pill est-${d.estado}">${ESTADOS[d.estado] || d.estado}</span>${c.hayEscalado ? `<div class="mini ${c.balance < 0 ? "neg" : "pos"}">Escalado ${c.balance < 0 ? "no compensa" : "compensa"}</div>` : ""}</td>
+        <td><span class="pill est-${d.estado}">${ESTADOS[d.estado] || d.estado}</span>${d.estado === "abonada" ? `<div class="mini">${d.fechaAbono ? esc(fmtF(d.fechaAbono)) : "sin fecha"}${d.formaAbono ? " · " + esc(d.formaAbono) : ""}${d.docAbono ? " · alb. abono " + esc(d.docAbono) : ""}</div>` : d.estado === "enviada" && d.fechaEnvio ? `<div class="mini">${d.resolucion === "canje" ? "Canje" : "Enviada"} ${esc(fmtF(d.fechaEnvio))}</div>` : ""}${c.hayEscalado ? `<div class="mini ${c.balance < 0 ? "neg" : "pos"}">Escalado ${c.balance < 0 ? "no compensa" : "compensa"}</div>` : ""}</td>
         <td><button class="btn ghost sm" data-abrir="${esc(d.id)}" type="button">Abrir</button></td></tr>`;
     }).join("") || `<tr><td colspan="7" class="empty">${sec.length ? "Ninguna devolución coincide." : "Todavía no hay devoluciones. Pulsa «+ Nueva devolución»."}</td></tr>`;
   }
@@ -580,7 +594,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   }
   function nueva(){
     conTurno(() => {
-      edit = { nuevo: true, cambiado: false, dev: { id: uid(), seccion, proveedor:"", fechaDev: hoyISO(), albaranDev:"", fechaPedido:"", albaranCompra:"", importeCompra:0, escalado:0, motivo:"", resolucion: seccion === "repr" ? "canje" : "devolucion", fechaEnvio:"", estado:"apuntada", fechaAbono:"", importeAbonado:0, nota:"", mostrador: cfg.mostrador }, lineas: [] };
+      edit = { nuevo: true, cambiado: false, dev: { id: uid(), seccion, proveedor:"", fechaDev: hoyISO(), albaranDev:"", fechaPedido:"", albaranCompra:"", importeCompra:0, escalado:0, motivo:"", resolucion: seccion === "repr" ? "canje" : "devolucion", fechaEnvio:"", estado:"apuntada", fechaAbono:"", importeAbonado:0, formaAbono:"", docAbono:"", nota:"", mostrador: cfg.mostrador }, lineas: [] };
       pintarForm(); mostrarVista("form"); $("fProv").focus();
     });
   }
@@ -602,6 +616,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     $("fFechaDev").value = d.fechaDev || ""; $("fAlbDev").value = d.albaranDev || ""; $("fFechaPed").value = d.fechaPedido || ""; $("fAlbCompra").value = d.albaranCompra || "";
     $("fImporte").value = dec(d.importeCompra); $("fEscalado").value = dec(d.escalado);
     $("fFechaEnvio").value = d.fechaEnvio || ""; $("fFechaAbono").value = d.fechaAbono || ""; $("fAbonado").value = dec(d.importeAbonado); $("fNota").value = d.nota || "";
+    $("fFormaAbono").innerHTML = `<option value="">— Elige —</option>` + FORMAS.map(f => `<option${f === d.formaAbono ? " selected" : ""}>${f}</option>`).join("") + (d.formaAbono && !FORMAS.includes(d.formaAbono) ? `<option selected>${esc(d.formaAbono)}</option>` : ""); $("fDocAbono").value = d.docAbono || "";
     pintarResol(); pintarEstado(); $("fBorrar").classList.toggle("hidden", edit.nuevo); $("fScan").value = "";
     pintarLineas();
   }
@@ -609,16 +624,29 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     document.querySelectorAll("#fResol .chip").forEach(c => c.classList.toggle("on", c.dataset.r === edit.dev.resolucion));
     $("lFechaEnvio").textContent = edit.dev.resolucion === "canje" ? "Fecha del canje" : "Fecha de envío o retirada";
   }
-  function pintarEstado(){ document.querySelectorAll("#fEstado .chip").forEach(c => c.classList.toggle("on", c.dataset.e === edit.dev.estado)); }
+  function pintarEstado(){
+    document.querySelectorAll("#fEstado .chip").forEach(c => c.classList.toggle("on", c.dataset.e === edit.dev.estado));
+    const ab = edit.dev.estado === "abonada", otro = !!(+edit.dev.importeAbonado) || edit.abOtro;
+    $("boxAbono").classList.toggle("hidden", !ab);
+    document.querySelectorAll("#fAbIgual .chip").forEach(c => c.classList.toggle("on", (c.dataset.a === "otro") === !!otro));
+    $("fAbonado").classList.toggle("hidden", !otro);
+  }
+  $("fAbIgual").addEventListener("click", e => {
+    const b = e.target.closest("[data-a]"); if (!b) return; edit.cambiado = true;
+    edit.abOtro = b.dataset.a === "otro";
+    if (!edit.abOtro) { $("fAbonado").value = ""; edit.dev.importeAbonado = 0; }
+    pintarEstado(); pintarTotales(); if (edit.abOtro) $("fAbonado").focus();
+  });
   $("fResol").addEventListener("click", e => { const b = e.target.closest("[data-r]"); if (!b) return; edit.dev.resolucion = b.dataset.r; edit.cambiado = true; pintarResol(); pintarTotales(); });
   $("fEstado").addEventListener("click", e => {
     const b = e.target.closest("[data-e]"); if (!b) return; edit.dev.estado = b.dataset.e; edit.cambiado = true;
     if (b.dataset.e === "enviada" && !$("fFechaEnvio").value) $("fFechaEnvio").value = hoyISO();
     if (b.dataset.e === "abonada" && !$("fFechaAbono").value) $("fFechaAbono").value = hoyISO();
-    pintarEstado(); leerForm(); pintarTotales();
+    leerForm(); pintarEstado(); pintarTotales();
+    if (b.dataset.e === "abonada") $("boxAbono").scrollIntoView({ behavior:"smooth", block:"center" });
   });
   $("fProv").addEventListener("change", () => { const o = $("fProv").value === "__otro"; $("fProvOtro").classList.toggle("hidden", !o); if (o) $("fProvOtro").focus(); });
-  ["fProv","fProvOtro","fFechaDev","fAlbDev","fMotivo","fFechaPed","fAlbCompra","fImporte","fEscalado","fFechaEnvio","fFechaAbono","fAbonado","fNota"].forEach(id =>
+  ["fProv","fProvOtro","fFechaDev","fAlbDev","fMotivo","fFechaPed","fAlbCompra","fImporte","fEscalado","fFechaEnvio","fFechaAbono","fAbonado","fNota","fFormaAbono","fDocAbono"].forEach(id =>
     $(id).addEventListener("input", () => { if (!edit) return; edit.cambiado = true; leerForm(); if (["fImporte","fEscalado","fAbonado"].includes(id)) pintarTotales(); }));
   function leerForm(){
     const d = edit.dev;
@@ -627,6 +655,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     d.fechaPedido = $("fFechaPed").value; d.albaranCompra = $("fAlbCompra").value.trim();
     d.importeCompra = numIn($("fImporte").value); d.escalado = numIn($("fEscalado").value);
     d.fechaEnvio = $("fFechaEnvio").value; d.fechaAbono = $("fFechaAbono").value; d.importeAbonado = numIn($("fAbonado").value); d.nota = $("fNota").value.trim();
+    d.formaAbono = $("fFormaAbono").value; d.docAbono = $("fDocAbono").value.trim();
   }
 
   // líneas
@@ -671,6 +700,11 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     edit.lineas.forEach((l, i) => { const td = document.querySelector(`[data-perd="${i}"]`); if (td) { const p = ((+l.precioCompra || 0) - (+l.precioAbono || 0)) * (+l.unidades || 0); td.innerHTML = `<b class="${p > 0.004 ? "neg" : ""}">${eur(p)}</b>`; } });
     const c = calc({ ...edit.dev, lineas: edit.lineas });
     const canje = edit.dev.resolucion === "canje";
+    $("abPrev").textContent = eur(c.valorAbono);
+    const dif = c.abonoReal - c.valorAbono;
+    $("abDif").innerHTML = edit.dev.estado === "abonada" && +edit.dev.importeAbonado && Math.abs(dif) > 0.004
+      ? `<b class="${dif < 0 ? "neg" : "pos"}">${dif < 0 ? "Nos han abonado " + eur(-dif) + " menos de lo previsto" : "Nos han abonado " + eur(dif) + " más de lo previsto"}</b> (previsto ${eur(c.valorAbono)}, abonado ${eur(c.abonoReal)}). La pérdida se calcula con lo abonado de verdad.`
+      : "";
     let esc_ = "";
     if (c.hayEscalado) {
       esc_ = `<div class="tot ${c.balance < 0 ? "malo" : "bueno"}"><div class="tl">Escalado ${dec(edit.dev.escalado)} % sobre ${eur(edit.dev.importeCompra)}</div>
@@ -681,7 +715,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       esc_ = `<div class="tot"><div class="tl">Sobre el albarán de compra (${eur(edit.dev.importeCompra)})</div><div>Devuelto: <b>${pct(c.pctDevuelto)}</b> · Pérdida: <b>${pct(c.pctPerdidaAlb)}</b></div><div class="mini">Si hubo escalado, escribe el % para ver si compensa.</div></div>`;
     }
     $("totales").innerHTML = `<div class="tot"><div class="tl">Valor de lo devuelto (precio de compra)</div><div class="big">${eur(c.valorCompra)}</div><div class="mini">${edit.lineas.length} artículos · ${c.unidades} unidades</div></div>
-      <div class="tot"><div class="tl">${canje ? "Valor del canje" : "Nos van a pagar"}${edit.dev.estado === "abonada" && +edit.dev.importeAbonado ? " (abonado)" : ""}</div><div class="big">${eur(c.abonoReal)}</div></div>
+      <div class="tot"><div class="tl">${canje ? "Valor del canje" : edit.dev.estado === "abonada" ? "Nos han abonado" : "Nos van a pagar (previsto)"}</div><div class="big">${eur(c.abonoReal)}</div></div>
       <div class="tot ${c.perdida > 0.004 ? "malo" : ""}"><div class="tl">Pérdida (depreciación)</div><div class="big">${eur(c.perdida)}</div><div class="mini">${pct(c.pctPerdida)} de lo devuelto${+edit.dev.importeCompra ? " · " + pct(c.pctPerdidaAlb) + " del albarán" : ""}</div></div>${esc_}`;
   }
   $("fCancelar").onclick = () => { if (!confirmarSalir()) return; const s = edit.dev.seccion; edit = null; mostrarVista(s); };
