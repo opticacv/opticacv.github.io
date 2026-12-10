@@ -422,6 +422,8 @@ function renderPanel(){
       return '<button type="button" data-rango="'+p[0]+'" class="'+(A.rango===p[0]?"on":"")+'">'+p[1]+'</button>';}).join("")+'</div></div>';
 
   h += '<div class="tabs" role="tablist"><button type="button" class="tab '+(A.tab==="todos"?"on":"")+'" data-tab="todos">Resumen <b>'+list.length+'</b></button>'+
+    '<button type="button" class="tab '+(A.tab==="pend"?"on":"")+'" data-tab="pend">Por contestar <b'+(pendientes().length?' style="background:var(--mal);color:#fff"':'')+'>'+pendientes().length+'</b></button>'+
+    '<button type="button" class="tab '+(A.tab==="meses"?"on":"")+'" data-tab="meses">Por meses</button>'+
     all.map(function(id){var n=list.filter(function(r){return r.vendedor===id;}).length;
       return '<button type="button" class="tab '+(A.tab===id?"on":"")+'" data-tab="'+esc(id)+'">'+esc(sellerName(id))+' <b>'+n+'</b></button>';}).join("")+
     '<button type="button" class="tab '+(A.tab==="ajustes"?"on":"")+'" data-tab="ajustes">Ajustes</button></div>';
@@ -436,6 +438,12 @@ function renderPanel(){
           return '<tr data-tab="'+esc(id)+'"><td><b>'+esc(sellerName(id))+'</b></td><td class="n">'+cc.total+'</td><td class="n">'+cc.bien+'</td><td class="n">'+cc.regular+'</td><td class="n">'+cc.mal+'</td><td class="n">'+(cc.total?cc.pct+"%":"–")+'</td><td>'+bar(cc)+'</td></tr>';}).join("")+
         '</tbody></table></div><p class="hint">Toca un vendedor para leer sus comentarios.</p>';
     }
+  } else if(A.tab==="pend"){
+    var pe=pendientes();
+    h += '<p class="hint">Opiniones «Regular» o «Mal», o con quejas, que dejaron su WhatsApp y todavía no se han contestado. Son de todas las fechas.</p>';
+    h += pe.length ? '<div class="col">'+pe.map(function(r){return noteHTML(r,"mal");}).join("")+'</div>' : '<div class="empty">No hay ninguna opinión esperando respuesta. ¡Bien!</div>';
+  } else if(A.tab==="meses"){
+    h += mesesHTML();
   } else if(A.tab==="ajustes"){
     h += ajustesHTML();
   } else {
@@ -453,6 +461,29 @@ function renderPanel(){
     '<div class="row"><button type="button" class="small-btn primary" id="exportBtn"'+(list.length?'':' disabled')+'>⬇ Descargar Excel ('+list.length+')</button><span class="status" id="exportMsg">'+esc(A.exportMsg||"")+'</span></div></div>';
   return h+'<div class="actions"><button class="btn" type="button" data-k="cerrar">Cerrar y volver a la encuesta</button></div></section>';
 }
+function pendientes(){
+  return respuestas.filter(function(r){ return r.contacto && !r.respondida && (r.cara!=="bien" || r.queja || r.mal); });
+}
+var MESN=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+function mesesHTML(){
+  var g={};
+  respuestas.forEach(function(r){ var d=new Date(r.fecha); if(isNaN(d)) return; var k=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); (g[k]=g[k]||[]).push(r); });
+  var ks=Object.keys(g).sort().reverse();
+  if(!ks.length) return '<div class="empty">Todavía no hay opiniones.</div>';
+  var rows=ks.map(function(k,i){
+    var c=cuenta(g[k]), prev=ks[i+1]?cuenta(g[ks[i+1]]):null, dif="";
+    if(prev&&prev.total&&c.total){ var dd=c.pct-prev.pct; dif=dd>0?'<span style="color:var(--bien);font-weight:700">▲ '+dd+'</span>':dd<0?'<span style="color:var(--mal);font-weight:700">▼ '+(-dd)+'</span>':'='; }
+    var mejor=null; var porV={}; g[k].forEach(function(r){ if(r.cara==="bien"){ var n=r.vendedorNombre||sellerName(r.vendedor); porV[n]=(porV[n]||0)+1; } });
+    Object.keys(porV).forEach(function(n){ if(n!=="Sin indicar"&&(!mejor||porV[n]>porV[mejor])) mejor=n; });
+    var m=+k.slice(5); return '<tr><td><b>'+MESN[m-1]+' '+k.slice(0,4)+'</b></td><td class="n">'+c.total+'</td><td class="n">'+c.bien+'</td><td class="n">'+c.regular+'</td><td class="n">'+c.mal+'</td><td class="n"><b>'+c.pct+'%</b> '+dif+'</td><td>'+bar(c)+'</td><td>'+(mejor?esc(mejor)+' ('+porV[mejor]+')':'–')+'</td></tr>';
+  }).join("");
+  return '<div class="table-wrap"><table><thead><tr><th>Mes</th><th class="n">Opiniones</th><th class="n">Muy bien</th><th class="n">Regular</th><th class="n">Mal</th><th class="n">% satisfechos</th><th>Reparto</th><th>Más «Muy bien»</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    '<p class="hint">▲ / ▼: cuántos puntos sube o baja el % de clientes satisfechos respecto al mes anterior.</p>';
+}
+function plantilla(r){
+  var neg=cfg.negocio||"Farmacia San Antonio";
+  return "Hola, te escribimos de "+neg+(r.numero?" por tu opinión "+numFmt(r.numero):"")+". Gracias por contarnos tu experiencia. Sentimos que no haya sido como esperabas"+(r.queja?" ("+r.queja+")":"")+". Lo tendremos en cuenta para mejorar. Si quieres, pásate por la farmacia y lo hablamos en persona.\n\nEl equipo de "+neg;
+}
 function statsHTML(c){
   return '<div class="stats"><div class="stat"><span class="k">Opiniones</span><span class="v">'+c.total+'</span></div>'+
     '<div class="stat"><span class="k"><span class="dot" style="background:var(--bien)"></span>Muy bien</span><span class="v">'+c.bien+'</span></div>'+
@@ -465,7 +496,7 @@ function noteHTML(r,which){
     (r.mal?'<p><b>A mejorar:</b> '+esc(r.mal)+'</p>':'');
   var h='<div class="note '+(which==="mal"?"neg":"")+'">'+body+'<span class="meta">'+faceSVG(r.cara)+(r.numero?'<b>'+numFmt(r.numero)+'</b> · ':'')+LABEL[r.cara]+' · Opinión del '+fmt(r.fecha)+'</span>';
   if(r.contacto && (which==="mal" || !(r.mal||r.queja))){
-    var d = A.drafts[r.id]!=null ? A.drafts[r.id] : (r.borrador||"");
+    var d = A.drafts[r.id]!=null ? A.drafts[r.id] : (r.borrador||(!sample&&!r.respondida&&(r.cara!=="bien"||r.queja||r.mal)?plantilla(r):""));
     h+='<div class="reply"><span class="contact-line">WhatsApp: <b>'+esc(r.contacto)+'</b><button type="button" class="small-btn" data-copy="'+esc(r.contacto)+'">Copiar</button></span>';
     if(r.respondida) h+='<div class="sent"><span class="sent-k">✓ Contestada el '+fmt(r.respondida)+'</span>'+(r.respuestaEnviada?'<p>'+esc(r.respuestaEnviada)+'</p>':'')+'</div>';
     if(sample) h+='<button type="button" class="small-btn primary" data-draft="'+esc(r.id)+'"'+(A.busy[r.id]?" disabled":"")+'>'+(A.busy[r.id]?"Redactando…":(d?"Volver a redactar":((r.mal||r.queja)?"Redactar disculpa":"Redactar agradecimiento")))+'</button>';
