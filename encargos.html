@@ -128,6 +128,8 @@
   tr.late td{background:var(--red-2)}
   tr.late .code{color:var(--red)}
   .warnTxt{color:var(--red);font-weight:600}
+  .ncTxt{color:var(--warn);font-weight:600}
+  .ncBtn{background:var(--warn-2);color:var(--warn);border-color:transparent}
   .chip.late{border-color:var(--red);color:var(--red);font-weight:600}
   .chip.late.on{background:var(--red);color:#fff}
   .navlink{margin-left:auto;padding:10px 12px;color:var(--muted);text-decoration:none;font-weight:500;white-space:nowrap}
@@ -384,6 +386,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
       else if (op.op === "balda") e.balda = op.balda;
       else if (op.op === "editar") { if (op.codigo) e.codigo = op.codigo; e.tipo = op.tipo || e.tipo; if (op.paciente) { e.nombre = op.paciente; e.ini = iniPaciente(op.paciente); } e.tel = op.tel || ""; if (op.med) e.med = op.med; }
       else if (op.op === "aviso") { const k = op.n === 3 ? "aviso3" : "aviso2"; e[k] = op.ts; e[k + "Por"] = op.nombre; }
+      else if (op.op === "nocontesta") { e.nocontesta = op.ts; e.nocontestaPor = op.nombre; e.nocontestaN = (+e.nocontestaN || 0) + 1; }
       e.pendiente = true;
     }
     lista = [...m.values()];
@@ -403,8 +406,14 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     if (e.aviso3) return `3 avisos y sin recoger (último ${hace(e.aviso3)})`;
     return `Avisado y sin recoger: ${hace(e.avisado).replace("hace ", "")}`;
   };
+  // «No contesta»: se le ha llamado y no coge el teléfono. Vale mientras no haya un aviso posterior que sí le llegó.
+  const NC_REPETIR = 24 * H_;   // si sigue sin contestar, vuelve a salir en rojo a las 24 h de la última llamada
+  const noContesta = e => (e.estado === "recibido" || e.estado === "avisado") && e.nocontesta > Math.max(e.avisado || 0, e.aviso2 || 0, e.aviso3 || 0) ? e.nocontesta : 0;
+  const puedeNC = e => e.estado === "recibido" || !!tocaAviso(e);
+  const ncTxt = e => { const n = +e.nocontestaN || 1; return `📵 No contesta · ${n} llamada${n > 1 ? "s" : ""} · última ${hace(e.nocontesta)}${e.nocontestaPor ? " (" + e.nocontestaPor + ")" : ""}`; };
   const retrasado = e => {
     if (e.estado === "recogido") return false;
+    if (noContesta(e) && puedeNC(e)) return Date.now() - e.nocontesta > NC_REPETIR;
     if (e.estado === "avisado") {
       if (tocaAviso(e)) return true;
       if (e.aviso3) return Date.now() - e.aviso3 > PLAZO.avisado;
@@ -647,16 +656,21 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const bs = base.baldas?.length ? base.baldas : BALDAS;
     modal(`<h2>${esc(e.codigo)} · ¿Dónde lo guardas?</h2><p class="hint" style="margin-top:0">Elige la balda. Saldrá la etiqueta para la bolsa.</p>
       <div class="chips" id="bChips">${bs.map(b => `<button class="chip" type="button" data-b="${esc(b)}">${esc(b)}</button>`).join("")}</div>
-      ${alElegir ? "" : `<label class="check" style="margin-top:12px"><input type="checkbox" id="bAvis" checked> <b>Ya le he avisado</b> (marca Recibido y Avisado a la vez)</label>`}
+      ${alElegir ? "" : `<div style="margin-top:12px;display:grid;gap:6px">
+        <label class="check"><input type="radio" name="bAv" value="si" checked> <b>Ya le he avisado</b> (marca Recibido y Avisado a la vez)</label>
+        <label class="check"><input type="radio" name="bAv" value="nc"> <b>Le he llamado y no contesta</b> (queda en Recibido, para volver a llamar)</label>
+        <label class="check"><input type="radio" name="bAv" value="no"> Todavía no le he avisado</label></div>`}
       <label class="check" style="margin-top:8px"><input type="checkbox" id="bEtq" checked> Imprimir etiqueta para la bolsa</label>
       <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn ghost" data-cerrar type="button">Cancelar</button></div>`);
     $("bChips").addEventListener("click", ev => {
       const b = ev.target.closest("[data-b]"); if (!b) return;
-      const etq = $("bEtq").checked, avis = !!$("bAvis")?.checked; cerrarModal();
+      const av = document.querySelector('input[name="bAv"]:checked')?.value, avis = av === "si", nc = av === "nc";
+      const etq = $("bEtq").checked; cerrarModal();
       if (alElegir) { alElegir(b.dataset.b); if (etq) imprimirEtiqueta({ ...lista.find(x => x.uid === e.uid), balda: b.dataset.b }); return; }
       encolar({ op:"paso", uid: e.uid, paso:"recibido", balda: b.dataset.b }); flashUid = e.uid;
       if (avis) encolar({ op:"paso", uid: e.uid, paso:"avisado" });
-      toast(`${e.codigo}: recibido en ${b.dataset.b}${avis ? " y avisado" : ""}`);
+      if (nc) encolar({ op:"nocontesta", uid: e.uid });
+      toast(`${e.codigo}: recibido en ${b.dataset.b}${avis ? " y avisado" : nc ? " · no contesta" : ""}`);
       if (etq) imprimirEtiqueta(lista.find(x => x.uid === e.uid));
     });
   }
@@ -671,8 +685,9 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const e = lista.find(x => x.uid === u); if (!e) return;
     const hist = PASOS.map(p => { const t = p === "nuevo" ? e.creado : e[p]; const por = p === "nuevo" ? e.creadoPor : e[p + "Por"]; return `<tr><td>${ETQ[p]}${p === "recibido" && e.balda ? ` <span class="mini">(${esc(e.balda)})</span>` : ""}</td><td class="mini">${t ? esc(fmtDT(t)) : "—"}</td><td>${por ? `<span class="pin"><i>${esc(iniciales(por))}</i>${esc(por)}</span>` : ""}</td></tr>`; }).join("");
     const extra = [[2, e.aviso2, e.aviso2Por], [3, e.aviso3, e.aviso3Por]].filter(x => x[1]).map(([n, t, por]) => `<tr><td>${n === 2 ? "2º" : "3er"} aviso</td><td class="mini">${esc(fmtDT(t))}</td><td>${por ? `<span class="pin"><i>${esc(iniciales(por))}</i>${esc(por)}</span>` : ""}</td></tr>`).join("");
+    const ncFila = e.nocontesta ? `<tr><td>Llamado, no contesta${+e.nocontestaN > 1 ? ` <span class="mini">(${+e.nocontestaN} veces)</span>` : ""}</td><td class="mini">${esc(fmtDT(e.nocontesta))}</td><td>${e.nocontestaPor ? `<span class="pin"><i>${esc(iniciales(e.nocontestaPor))}</i>${esc(e.nocontestaPor)}</span>` : ""}</td></tr>` : "";
     modal(`<h2>${esc(e.codigo)} · ${esc(e.med || e.ini)}</h2><p style="margin:-4px 0 4px">${esc(e.nombre || e.ini)}${e.tel ? " · ☎ " + esc(telFmt(e.tel)) : ""}</p><p class="mini" style="margin-top:0">${esc(TIPO[e.tipo] || "")}${e.mostrador ? " · apuntado en " + esc(e.mostrador) : ""}</p>
-      <table>${hist}${extra}</table>
+      <table>${hist}${extra}${ncFila}</table>
       <div class="row" style="margin-top:14px">
         ${e.tipo.charAt(0) !== "F" ? `<button class="btn ghost sm" id="mTicket" type="button">Reimprimir ticket</button>` : ""}
         ${e.balda ? `<button class="btn ghost sm" id="mEtq" type="button">Imprimir etiqueta</button>` : ""}
@@ -721,7 +736,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   }
   function informeHTML(){
     const rows = filtrar(lista.filter(e => e.estado !== "recogido"));
-    const filas = rows.map(e => { const u = ultimo(e); return `<tr class="${retrasado(e) ? "late" : ""}"><td><b>${esc(e.codigo)}</b></td><td>${esc(e.med || "")}</td><td>${esc(e.nombre || e.ini)}${e.tel ? "<br>" + esc(telFmt(e.tel)) : ""}</td><td>${esc(e.tipo)}<br>${esc(fmtDate(e.creado))}</td><td>${esc(ETQ[e.estado])}${e.balda ? " · " + esc(e.balda) : ""}</td><td>${esc(fmtDT(u.t))}${u.por ? " · " + esc(u.por) : ""}</td><td class="box"></td></tr>`; }).join("");
+    const filas = rows.map(e => { const u = ultimo(e); return `<tr class="${retrasado(e) ? "late" : ""}"><td><b>${esc(e.codigo)}</b></td><td>${esc(e.med || "")}</td><td>${esc(e.nombre || e.ini)}${e.tel ? "<br>" + esc(telFmt(e.tel)) : ""}</td><td>${esc(e.tipo)}<br>${esc(fmtDate(e.creado))}</td><td>${esc(ETQ[e.estado])}${e.balda ? " · " + esc(e.balda) : ""}${noContesta(e) ? " · no contesta" : ""}</td><td>${esc(fmtDT(u.t))}${u.por ? " · " + esc(u.por) : ""}</td><td class="box"></td></tr>`; }).join("");
     return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Encargos en curso</title><style>
       @page{size:A4;margin:12mm} body{font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#1e3443;font-size:10.5pt;margin:0}
       .h{display:flex;align-items:center;gap:12px;border-bottom:3px solid #8ad1c9;padding-bottom:8px;margin-bottom:10px} .h img{width:48px;height:48px;border-radius:50%} h1{margin:0;font-size:17pt;color:#2a7a72}
@@ -740,11 +755,12 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   };
 
   // ---------- pintar ----------
-  const FILTROS = [["activos","Todos"],["nuevo","Apuntados"],["pedido","Pedidos"],["recibido","Recibidos"],["avisado","Avisados"],["tarde","Con retraso"]];
+  const FILTROS = [["activos","Todos"],["nuevo","Apuntados"],["pedido","Pedidos"],["recibido","Recibidos"],["avisado","Avisados"],["nc","No contesta"],["tarde","Con retraso"]];
   function filtrar(arr){
     const q = norm($("buscar").value).replace(/\s/g, "");
     return arr.filter(e => {
       if (filtro === "tarde" && !retrasado(e)) return false;
+      if (filtro === "nc" && !noContesta(e)) return false;
       if (PASOS.includes(filtro) && e.estado !== filtro) return false;
       if (!q) return true;
       const c = norm(e.codigo).replace(/\s/g, ""), i = norm(e.ini).replace(/[\s.]/g, "");
@@ -758,16 +774,16 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   const estPill = e => `<button type="button" class="pill es-${e.estado} pillbtn" data-paso="${esc(e.uid)}" title="Cambiar de paso">${ETQ[e.estado]} ▾</button>`;
   function renderLista(){
     const act = lista.filter(e => e.estado !== "recogido");
-    const cnt = k => k === "activos" ? act.length : k === "tarde" ? act.filter(retrasado).length : act.filter(e => e.estado === k).length;
+    const cnt = k => k === "activos" ? act.length : k === "tarde" ? act.filter(retrasado).length : k === "nc" ? act.filter(noContesta).length : act.filter(e => e.estado === k).length;
     $("filtros").innerHTML = FILTROS.map(([k,l]) => `<button class="chip${filtro === k ? " on" : ""}${k === "tarde" && cnt(k) ? " late" : ""}" data-f="${k}" type="button">${l} · ${cnt(k)}</button>`).join("");
     const rows = filtrar(act).sort((a, b) => (retrasado(b) - retrasado(a)) || (PASOS.indexOf(a.estado) - PASOS.indexOf(b.estado)) || (a.creado - b.creado));
     $("tLista").innerHTML = rows.map(e => {
       const u = ultimo(e), late = retrasado(e);
       return `<tr class="${late ? "late" : ""}${flashUid === e.uid ? " flash" : ""}">
         <td><span class="code">${esc(e.codigo)}</span> ${tipoPill(e.tipo)}<div class="med">${esc(e.med || "")}</div><div class="mini">${esc(e.nombre || e.ini)}${e.tel ? ` · <span class="tel">☎ ${esc(telFmt(e.tel))}</span>` : ""}${e.pendiente ? " · enviando…" : ""}</div><div class="mini">Apuntado el ${esc(fmtDT(e.creado))}</div></td>
-        <td>${estPill(e)}${e.balda ? `<div class="mini">📦 ${esc(e.balda)}</div>` : ""}${late ? `<div class="mini warnTxt">${e.estado === "avisado" ? esc(avisoTxt(e)) : `Retraso en ${esc(PLAZO_TXT[e.estado])}: ${esc(hace(u.t).replace("hace ", ""))}`}</div>` : ""}${!late && e.aviso2 ? `<div class="mini">${e.aviso3 ? "3 avisos" : "2 avisos"}</div>` : ""}</td>
+        <td>${estPill(e)}${e.balda ? `<div class="mini">📦 ${esc(e.balda)}</div>` : ""}${noContesta(e) ? `<div class="mini ncTxt">${esc(ncTxt(e))}</div>` : ""}${late ? `<div class="mini warnTxt">${noContesta(e) && puedeNC(e) ? "Volver a llamar" : e.estado === "avisado" ? esc(avisoTxt(e)) : `Retraso en ${esc(PLAZO_TXT[e.estado])}: ${esc(hace(u.t).replace("hace ", ""))}`}</div>` : ""}${!late && e.aviso2 ? `<div class="mini">${e.aviso3 ? "3 avisos" : "2 avisos"}</div>` : ""}</td>
         <td class="hide-m mini">${esc(hace(u.t))}${u.por ? `<br><span class="pin"><i>${esc(iniciales(u.por))}</i>${esc(u.por)}</span>` : ""}</td>
-        <td><div class="acts">${tocaAviso(e) ? `<button class="btn sm warnBtn" data-aviso="${esc(e.uid)}" data-n="${tocaAviso(e)}" type="button">${tocaAviso(e) === 2 ? "2º" : "3er"} aviso hecho</button>` : ""}<button class="btn sm" data-sig="${esc(e.uid)}" type="button">${SIG[e.estado]}</button><button class="btn ghost sm" data-menu="${esc(e.uid)}" type="button" title="Más">⋯</button></div></td></tr>`;
+        <td><div class="acts">${puedeNC(e) ? `<button class="btn sm ncBtn" data-nc="${esc(e.uid)}" type="button" title="Le he llamado y no contesta">📵 No contesta</button>` : ""}${tocaAviso(e) ? `<button class="btn sm warnBtn" data-aviso="${esc(e.uid)}" data-n="${tocaAviso(e)}" type="button">${tocaAviso(e) === 2 ? "2º" : "3er"} aviso hecho</button>` : ""}<button class="btn sm" data-sig="${esc(e.uid)}" type="button">${SIG[e.estado]}</button><button class="btn ghost sm" data-menu="${esc(e.uid)}" type="button" title="Más">⋯</button></div></td></tr>`;
     }).join("") || `<tr><td colspan="4" class="empty">${act.length ? "Ningún encargo coincide." : "No hay encargos en curso."}</td></tr>`;
     flashUid = null;
   }
@@ -788,6 +804,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     const s = e.target.closest("[data-sig]"); if (s) return siguiente(s.dataset.sig);
     const ps = e.target.closest("[data-paso]"); if (ps) return elegirPaso(ps.dataset.paso);
     const av = e.target.closest("[data-aviso]"); if (av) return conTurno(() => { const n = +av.dataset.n; encolar({ op:"aviso", uid: av.dataset.aviso, n }); toast(`${n === 2 ? "2º" : "3er"} aviso apuntado`); });
+    const nc = e.target.closest("[data-nc]"); if (nc) return conTurno(() => { const x = lista.find(y => y.uid === nc.dataset.nc); flashUid = nc.dataset.nc; encolar({ op:"nocontesta", uid: nc.dataset.nc }); toast(`${x ? x.codigo + ": " : ""}apuntado que no contesta`); });
     const m = e.target.closest("[data-menu]"); if (m) return menu(m.dataset.menu);
   });
 
