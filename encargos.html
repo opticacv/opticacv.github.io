@@ -293,7 +293,9 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   const SIG = { nuevo:"Marcar pedido", pedido:"Recibido y avisado", recibido:"Avisado al paciente", avisado:"Recogido" };
   const TIPO = { WR:"WhatsApp · con receta", WL:"WhatsApp", F:"Presencial (Farmatic)", FR:"Presencial (Farmatic) · con receta" };
   const REFRESCO = 15000;
-  const BALDAS = ["1.1","1.2","1.3","1.4","2.1","2.2","2.3","2.4","3.1","3.2","3.3","Nevera"];
+  const BALDAS = ["1.1","1.2","1.3","1.4","2.1","2.2","2.3","2.4","3.1","3.2","3.3","Nevera","Almacén pañales"];
+  // «Almacén pañales» sale siempre, aunque la lista guardada en Ajustes sea anterior
+  const baldasLista = () => { const bs = base.baldas?.length ? base.baldas : BALDAS; return bs.some(b => /almac[eé]n pa[ñn]ales/i.test(b)) ? bs : [...bs, "Almacén pañales"]; };
   // plazos máximos de cada paso: si se pasan, el encargo sale en rojo
   const H_ = 3600e3;
   const PLAZO = { nuevo: 3 * H_, pedido: 24 * H_, recibido: 4 * H_, avisado: 48 * H_ };
@@ -653,7 +655,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   function modal(html){ $("modalRoot").innerHTML = `<div class="modal" id="mScrim"><div class="card">${html}</div></div>`; $("mScrim").addEventListener("click", ev => { if (ev.target.id === "mScrim" || ev.target.closest("[data-cerrar]")) cerrarModal(); }); }
   function cerrarModal(){ $("modalRoot").innerHTML = ""; }
   function elegirBalda(e, alElegir){
-    const bs = base.baldas?.length ? base.baldas : BALDAS;
+    const bs = baldasLista();
     modal(`<h2>${esc(e.codigo)} · ¿Dónde lo guardas?</h2><p class="hint" style="margin-top:0">Elige la balda. Saldrá la etiqueta para la bolsa.</p>
       <div class="chips" id="bChips">${bs.map(b => `<button class="chip" type="button" data-b="${esc(b)}">${esc(b)}</button>`).join("")}</div>
       ${alElegir ? "" : `<div style="margin-top:12px;display:grid;gap:6px">
@@ -703,7 +705,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
     $("mEdit") && ($("mEdit").onclick = () => editar(e.uid));
     $("mAtras") && ($("mAtras").onclick = () => conTurno(() => { cerrarModal(); encolar({ op:"atras", uid: e.uid }); toast(`${e.codigo}: vuelve a «${ETQ[PASOS[PASOS.indexOf(e.estado) - 1]]}»`); }));
     $("mBalda") && ($("mBalda").onclick = () => conTurno(() => {
-      const bs = base.baldas?.length ? base.baldas : BALDAS;
+      const bs = baldasLista();
       modal(`<h2>${esc(e.codigo)} · Cambiar balda</h2><div class="chips" id="bChips">${bs.map(b => `<button class="chip${b === e.balda ? " on" : ""}" type="button" data-b="${esc(b)}">${esc(b)}</button>`).join("")}</div><div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn ghost" data-cerrar type="button">Cancelar</button></div>`);
       $("bChips").addEventListener("click", ev => { const b = ev.target.closest("[data-b]"); if (!b) return; cerrarModal(); encolar({ op:"balda", uid: e.uid, balda: b.dataset.b }); toast(`${e.codigo}: ahora en ${b.dataset.b}`); });
     }));
@@ -820,7 +822,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxMYRAdM4Wt8oOjkTvSg
   function renderAjustes(){
     $("ajLock").classList.toggle("hidden", !!admin); $("ajContenido").classList.toggle("hidden", !admin);
     if (!admin) return;
-    if (document.activeElement !== $("baldasIn")) $("baldasIn").value = (base.baldas || []).join("\n");
+    if (document.activeElement !== $("baldasIn")) $("baldasIn").value = baldasLista().join("\n");
     $("eqList").innerHTML = (base.equipo || []).filter(p => p.activo).map(p => `<span class="pin"><i>${esc(iniciales(p.nombre))}</i>${esc(p.nombre)}${p.responsable ? " · gerente" : ""}</span>`).join(" ");
   }
   function cerrarAjustes(msg){ admin = null; clearTimeout(adminTimer); $("ajMsg").textContent = msg || ""; renderAjustes(); }
